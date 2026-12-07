@@ -1,0 +1,208 @@
+import asyncio
+import io
+import logging
+import os
+import tempfile
+from collections import OrderedDict
+
+from aiogram import Bot, Dispatcher, F
+from aiogram.filters import Command, CommandStart
+from aiogram.types import (BufferedInputFile, CallbackQuery, FSInputFile, InlineKeyboardButton,
+                           InlineKeyboardMarkup, Message, WebAppInfo)
+from PIL import Image
+
+from attheme import Theme
+from render import render_preview, render_video
+from web import start_web
+
+logging.basicConfig(level=logging.INFO)
+BOT_TOKEN = os.environ["BOT_TOKEN"]
+_dom = os.getenv("RAILWAY_PUBLIC_DOMAIN", "")
+WEBAPP_URL = (os.getenv("WEBAPP_URL") or (f"https://{_dom}" if _dom else "")).rstrip("/")
+VIDEO_SECONDS = int(os.getenv("VIDEO_SECONDS", "59"))
+MAX_FILE = 5 * 1024 * 1024
+MAX_PHOTO = 15 * 1024 * 1024
+sem = asyncio.Semaphore(int(os.getenv("MAX_PARALLEL", "2")))
+
+dp = Dispatcher()
+
+
+class Pending(OrderedDict):
+    """user_id -> {theme, title, shots:[(msg_id, Image)], waiting, busy}; ограничен по размеру."""
+
+    def __setitem__(self, k, v):
+        super().__setitem__(k, v)
+        while len(self) > 300:
+            self.popitem(last=False)
+
+
+pending = Pending()
+
+
+def kb(uid_has_theme=True):
+    rows = [[InlineKeyboardButton(text="🖼 Вставить свои скриншоты", callback_data="shots")]]
+    if WEBAPP_URL:
+        rows.append([InlineKeyboardButton(text="✏️ Редактор (PNG / TGS поверх)", web_app=WebAppInfo(url=WEBAPP_URL))])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def default_theme(title="Превью"):
+    return Theme(b"windowBackgroundWhite=-14211289\nchat_wallpaper=-14211289\nactionBarDefault=-13421773\n"
+                 b"chat_inBubble=-12303292\nchat_outBubble=-11184811\nactionBarDefaultTitle=-1\n"
+                 b"chat_messageTextIn=-1\nchat_messageTextOut=-1\nchats_name=-1\nchats_message=-6710887\n"
+                 b"chats_date=-8947849\nchats_unreadCounter=-3394765\nchats_actionButtonBackground=-3394765\n", title)
+
+
+async def send_result(m: Message, uid: int, caption: str, with_kb: bool):
+    st = pending[uid]
+    shots = [im for _, im in st["shots"]] if st["shots"] else None
+    shots = (shots + [None, None])[:2] if shots else None
+    async with sem:
+        img = await asyncio.to_thread(render_preview, st["theme"], shots)
+        pb = io.BytesIO()
+        img.save(pb, "PNG")
+        await m.answer_photo(BufferedInputFile(pb.getvalue(), "preview.png"), caption=caption,
+                             reply_markup=kb() if with_kb else None)
+        status = await m.answer("⏳ Рендерю анимацию…")
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "preview.mp4")
+            await asyncio.to_thread(render_video, st["theme"], out, VIDEO_SECONDS, shots)
+            await m.answer_animation(FSInputFile(out, "preview.mp4"), width=720, height=720,
+                                     duration=VIDEO_SECONDS)
+        await status.delete()
+
+
+@dp.message(CommandStart())
+async def start(m: Message):
+    await m.answer("Отправь файл <b>.attheme</b> — пришлю превью (фото) и анимацию "
+                   f"на {VIDEO_SECONDS} сек.\n\n"
+                   "• /shots — вставить свои 2 скриншота в рамки (без темы)\n"
+                   "• /editor — веб-редактор: PNG / TGS поверх анимации", parse_mode="HTML")
+
+
+@dp.message(Command("editor"))
+async def editor(m: Message):
+    if not WEBAPP_URL:
+        return await m.answer("Редактор не настроен (нет WEBAPP_URL).")
+    await m.answer("Открой редактор:", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✏️ Открыть редактор", web_app=WebAppInfo(url=WEBAPP_URL))]]))
+
+
+@dp.message(Command("shots"))
+async def shots_cmd(m: Message):
+    uid = m.from_user.id
+    st = pending.get(uid)
+    if not st:
+        pending[uid] = st = {"theme": default_theme(), "title": "Превью", "shots": [], "waiting": True, "busy": False}
+    st.update(shots=[], waiting=True)
+    await m.answer("Пришли 2 скриншота: <b>1 — чат</b>, <b>2 — список чатов</b> (можно альбомом). "
+                   "Они заполнят рамки целиком. Если пришлёшь один — /done, второй останется из темы.",
+                   parse_mode="HTML")
+
+
+@dp.callback_query(F.data == "shots")
+async def shots_cb(c: CallbackQuery):
+    st = pending.get(c.from_user.id)
+    if not st:
+        return await c.answer("Сначала отправь .attheme", show_alert=True)
+    st.update(shots=[], waiting=True)
+    await c.message.answer("Пришли 2 скриншота: <b>1 — чат</b>, <b>2 — список чатов</b> (можно альбомом). "
+                           "Если только один — /done.", parse_mode="HTML")
+    await c.answer()
+
+
+@dp.message(Command("done"))
+async def done_cmd(m: Message):
+    st = pending.get(m.from_user.id)
+    if not st or not st["shots"]:
+        return await m.answer("Нет скриншотов. Сначала /shots.")
+    await finish(m, m.from_user.id)
+
+
+async def finish(m: Message, uid: int):
+    st = pending[uid]
+    if st["busy"]:
+        return
+    st["busy"] = True
+    st["waiting"] = False
+    st["shots"].sort(key=lambda x: x[0])
+    try:
+        await send_result(m, uid, f"🎨 {st['title']}", with_kb=bool(WEBAPP_URL))
+    except Exception:
+        logging.exception("render failed")
+        await m.answer("Не получилось обработать 😢")
+    finally:
+        st["busy"] = False
+
+
+async def load_image(bot: Bot, file_id: str) -> Image.Image:
+    buf = io.BytesIO()
+    await bot.download(file_id, destination=buf)
+    im = Image.open(buf)
+    im.load()
+    return im.convert("RGB")
+
+
+@dp.message(F.photo | (F.document & F.document.mime_type.startswith("image/")))
+async def on_photo(m: Message, bot: Bot):
+    uid = m.from_user.id
+    st = pending.get(uid)
+    if not st or not st.get("waiting"):
+        return await m.answer("Чтобы вставить скриншоты — сначала /shots или кнопка под превью.")
+    f = m.photo[-1] if m.photo else m.document
+    if f.file_size and f.file_size > MAX_PHOTO:
+        return await m.answer("Файл слишком большой.")
+    try:
+        im = await load_image(bot, f.file_id)
+    except Exception:
+        return await m.answer("Не смог открыть картинку.")
+    if len(st["shots"]) >= 2:
+        return
+    st["shots"].append((m.message_id, im))
+    if len(st["shots"]) == 1:
+        # ждём второе (альбом приходит несколькими сообщениями почти сразу)
+        await asyncio.sleep(1.2)
+        if len(st["shots"]) < 2 and st["waiting"]:
+            await m.answer("Принял 1/2. Пришли второй скриншот или /done.")
+    if len(st["shots"]) == 2:
+        await finish(m, uid)
+
+
+@dp.message(F.document)
+async def on_doc(m: Message, bot: Bot):
+    doc = m.document
+    name = doc.file_name or "theme.attheme"
+    if not name.lower().endswith(".attheme"):
+        return await m.answer("Нужен файл <b>.attheme</b> или картинка.", parse_mode="HTML")
+    if doc.file_size and doc.file_size > MAX_FILE:
+        return await m.answer("Файл слишком большой (макс. 5 МБ).")
+
+    status = await m.answer("⏳ Делаю превью…")
+    uid = m.from_user.id
+    try:
+        buf = io.BytesIO()
+        await bot.download(doc, destination=buf)
+        title = name[:-8].replace("_", " ").strip()
+        theme = Theme(buf.getvalue(), title)
+        if not theme.colors:
+            return await status.edit_text("Не нашёл цветов в файле — это точно .attheme?")
+        pending[uid] = {"theme": theme, "title": title, "shots": [], "waiting": False, "busy": False}
+        await send_result(m, uid, f"🎨 {title}", with_kb=True)
+        await status.delete()
+    except Exception:
+        logging.exception("render failed")
+        await status.edit_text("Не получилось обработать тему 😢")
+
+
+async def main():
+    bot = Bot(BOT_TOKEN)
+    runner = await start_web(bot, BOT_TOKEN, pending)
+    await bot.delete_webhook(drop_pending_updates=True)
+    try:
+        await dp.start_polling(bot)
+    finally:
+        await runner.cleanup()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

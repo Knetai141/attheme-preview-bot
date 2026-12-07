@@ -1,0 +1,565 @@
+"""Рендер превью темы: PNG 1088x1088 и зацикленная анимация (mp4)."""
+import math
+import os
+import random
+import subprocess
+import tempfile
+import shutil
+
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+from attheme import Theme
+
+W = 1088
+S = 2  # supersampling
+WATERMARK = os.getenv("WATERMARK", "@QQattheme")
+FONT_PATHS = [
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+]
+
+
+def _font(size):
+    for p in FONT_PATHS:
+        if os.path.exists(p):
+            return ImageFont.truetype(p, int(size))
+    return ImageFont.load_default()
+
+
+def mix(a, b, t):
+    return tuple(int(a[i] * (1 - t) + b[i] * t) for i in range(3)) + (255,)
+
+
+def with_alpha(c, k):
+    return (c[0], c[1], c[2], int(c[3] * k))
+
+
+def lum(c):
+    return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+
+
+class Ctx:
+    """Рисование в координатах макета 1088x1088 с оффсетом и масштабом."""
+
+    def __init__(self, img, ox=0, oy=0):
+        self.img, self.ox, self.oy = img, ox, oy
+
+    def _p(self, x, y):
+        return (x - self.ox) * S, (y - self.oy) * S
+
+    def _layer(self, box, color, fn):
+        x0, y0, x1, y1 = [int(v) for v in box]
+        x0 -= 2; y0 -= 2; x1 += 2; y1 += 2
+        w, h = x1 - x0, y1 - y0
+        if w <= 0 or h <= 0:
+            return
+        m = Image.new("L", (w, h), 0)
+        fn(ImageDraw.Draw(m), -x0, -y0)
+        a = color[3]
+        if a < 255:
+            m = m.point(lambda v: v * a // 255)
+        self.img.paste(Image.new("RGB", (w, h), color[:3]), (x0, y0), m)
+
+    def rr(self, x0, y0, x1, y1, r, color, corners=None, outline=None, width=2):
+        a = self._p(x0, y0); b = self._p(x1, y1)
+        r = r * S
+
+        def fn(d, dx, dy):
+            box = [a[0] + dx, a[1] + dy, b[0] + dx, b[1] + dy]
+            if outline:
+                d.rounded_rectangle(box, r, outline=255, width=int(width * S), corners=corners)
+            else:
+                d.rounded_rectangle(box, r, fill=255, corners=corners)
+        self._layer((a[0], a[1], b[0], b[1]), color, fn)
+
+    def pill(self, x0, x1, yc, h, color):
+        self.rr(x0, yc - h / 2, x1, yc + h / 2, h / 2, color)
+
+    def circle(self, cx, cy, r, color, outline=False, width=2):
+        a = self._p(cx - r, cy - r); b = self._p(cx + r, cy + r)
+
+        def fn(d, dx, dy):
+            box = [a[0] + dx, a[1] + dy, b[0] + dx, b[1] + dy]
+            if outline:
+                d.ellipse(box, outline=255, width=int(width * S))
+            else:
+                d.ellipse(box, fill=255)
+        self._layer((a[0], a[1], b[0], b[1]), color, fn)
+
+    def poly(self, pts, color, line=False, width=2):
+        P = [self._p(x, y) for x, y in pts]
+        xs = [p[0] for p in P]; ys = [p[1] for p in P]
+        pad = width * S
+
+        def fn(d, dx, dy):
+            Q = [(x + dx, y + dy) for x, y in P]
+            if line:
+                d.line(Q, fill=255, width=int(width * S), joint="curve")
+            else:
+                d.polygon(Q, fill=255)
+        self._layer((min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad), color, fn)
+
+    def check(self, x, y, color, double=True):
+        self.poly([(x, y + 4), (x + 4, y + 8), (x + 12, y)], color, line=True, width=2)
+        if double:
+            self.poly([(x + 6, y + 8), (x + 14, y)], color, line=True, width=2)
+            self.poly([(x + 5, y + 4), (x + 8, y + 7)], color, line=True, width=2)
+
+    def heart(self, cx, cy, s, color):
+        r = s * 0.27
+        pts = [self._p(cx - s * 0.52, cy - s * 0.02), self._p(cx + s * 0.52, cy - s * 0.02), self._p(cx, cy + s * 0.5)]
+        c1 = self._p(cx - r, cy - s * 0.12); c2 = self._p(cx + r, cy - s * 0.12)
+        R = r * S
+
+        def fn(d, dx, dy):
+            for cc in (c1, c2):
+                d.ellipse([cc[0] - R + dx, cc[1] - R + dy, cc[0] + R + dx, cc[1] + R + dy], fill=255)
+            d.polygon([(x + dx, y + dy) for x, y in pts], fill=255)
+        self._layer((c1[0] - R, c1[1] - R, c2[0] + R, pts[2][1]), color, fn)
+
+    def play(self, cx, cy, s, color):
+        self.poly([(cx - s * 0.35, cy - s * 0.5), (cx - s * 0.35, cy + s * 0.5), (cx + s * 0.55, cy)], color)
+
+    def text(self, cx, cy, s, txt, color):
+        f = _font(s * S)
+        x, y = self._p(cx, cy)
+        # маска текста
+        w = int(s * S * 2); h = int(s * S * 2)
+
+        def fn(d, dx, dy):
+            d.text((x + dx, y + dy), txt, font=f, fill=255, anchor="mm")
+        self._layer((x - w / 2, y - h / 2, x + w / 2, y + h / 2), color, fn)
+
+    def text_left(self, x, y, s, txt, color):
+        f = _font(s * S)
+        px, py = self._p(x, y)
+
+        def fn(d, dx, dy):
+            d.text((px + dx, py + dy), txt, font=f, fill=255, anchor="lm")
+        self._layer((px, py - s * S, px + len(txt) * s * S, py + s * S), color, fn)
+
+
+# ---------- цвета темы ----------
+
+class Pal:
+    def __init__(self, t: Theme):
+        g = t.get
+        self.t = t
+        self.window = g("windowBackgroundWhite")
+        self.wall = g("chat_wallpaper", "windowBackgroundWhite")
+        self.bar = g("actionBarDefault")
+        self.bar_title = g("actionBarDefaultTitle")
+        self.bar_icon = g("actionBarDefaultIcon")
+        self.in_b = g("chat_inBubble")
+        self.out_b = g("chat_outBubble")
+        self.out_g1 = g("chat_outBubbleGradient")
+        self.out_g2 = g("chat_outBubbleGradient2")
+        self.in_txt = g("chat_messageTextIn")
+        self.out_txt = g("chat_messageTextOut")
+        self.in_time = g("chat_inTimeText")
+        self.out_time = g("chat_outTimeText")
+        self.out_check = g("chat_outSentCheck")
+        self.in_play = g("chat_inFileProgress", "chat_inAudioProgress")
+        self.out_play = g("chat_outAudioProgress", "chat_outFileProgress")
+        self.in_seek = g("chat_inAudioSeekbar")
+        self.in_seek_f = g("chat_inAudioSeekbarFill", "chat_inAudioProgress", "chat_inFileProgress")
+        self.out_seek = g("chat_outAudioSeekbar", "chat_outTimeText")
+        self.out_seek_f = g("chat_outAudioSeekbarFill", "chat_outAudioProgress")
+        self.in_name = g("chat_inFileNameText", "chat_messageTextIn")
+        self.in_info = g("chat_inFileInfoText", "chat_inTimeText")
+        self.react_bg = g("chat_inReactionButtonBackground")
+        self.react_tx = g("chat_inReactionButtonText", "chat_messageTextIn")
+        self.panel = g("chat_messagePanelBackground")
+        self.panel_hint = g("chat_messagePanelHint")
+        self.panel_icon = g("chat_messagePanelIcons")
+        self.c_name = g("chats_name")
+        self.c_msg = g("chats_message")
+        self.c_date = g("chats_date")
+        self.unread = g("chats_unreadCounter")
+        self.unread_m = g("chats_unreadCounterMuted")
+        self.verified = g("chats_verifiedBackground")
+        self.sent = g("chats_sentCheck")
+        self.online = g("chats_onlineCircle")
+        self.mute = g("chats_muteIcon")
+        self.fab = g("chats_actionButtonBackground")
+        self.fab_icon = g("chats_actionIcon")
+        self.divider = g("divider")
+        self.av_text = g("avatar_text")
+        self.avatars = [g("avatar_backgroundRed"), g("avatar_backgroundOrange"),
+                        g("avatar_backgroundViolet"), g("avatar_backgroundGreen"),
+                        g("avatar_backgroundCyan"), g("avatar_backgroundBlue")]
+        # внешний фон — тёмная версия окна
+        base = self.window
+        self.outer = mix(base, (0, 0, 0, 255), 0.55) if lum(base) > 40 else mix(base, (0, 0, 0, 255), 0.3)
+        if lum(base) > 150:
+            self.outer = mix(base, (0, 0, 0, 255), 0.18)
+        self.in_stroke = mix(self.in_b[:3] + (255,), (255, 255, 255, 255), 0.22)
+        self.out_stroke = mix(self.out_b[:3] + (255,), (255, 255, 255, 255), 0.22)
+
+
+def _wall_image(p: Pal, box_w, box_h):
+    """Фон чата (размер в пикселях S-масштаба)."""
+    t = p.t
+    if t.wallpaper is not None:
+        im = t.wallpaper
+        k = max(box_w / im.width, box_h / im.height)
+        im = im.resize((int(im.width * k) + 1, int(im.height * k) + 1), Image.LANCZOS)
+        l = (im.width - box_w) // 2
+        tp = (im.height - box_h) // 2
+        return im.crop((l, tp, l + box_w, tp + box_h))
+    return Image.new("RGB", (box_w, box_h), p.wall[:3])
+
+
+# ---------- сцена ----------
+
+LP = (70, 78, 525, 1010)    # левый телефон
+RP = (563, 78, 1016, 1010)  # правый телефон
+PR = 58                     # радиус телефона
+
+WAVE_SEED = 7
+
+
+def _wave(n, seed):
+    rnd = random.Random(seed)
+    return [rnd.uniform(0.25, 1.0) for _ in range(n)]
+
+
+def draw_wave(c: Ctx, x0, x1, yc, hmax, base_col, fill_col, progress, heights):
+    n = len(heights)
+    step = (x1 - x0) / n
+    for i, hgt in enumerate(heights):
+        x = x0 + i * step + step / 2
+        col = fill_col if (i / n) < progress else base_col
+        h = max(4, hgt * hmax)
+        c.rr(x - 1.5, yc - h / 2, x + 1.5, yc + h / 2, 1.5, col)
+
+
+def out_bubble(c, p, x0, y0, x1, y1, r=16, corners=None):
+    c.rr(x0, y0, x1, y1, r, p.out_b, corners=corners)
+    if p.out_g1[3] and p.out_g2[3]:
+        pass
+    c.rr(x0, y0, x1, y1, r, p.out_stroke, corners=corners, outline=True, width=2)
+
+
+def in_bubble(c, p, x0, y0, x1, y1, r=16, corners=None):
+    c.rr(x0, y0, x1, y1, r, p.in_b, corners=corners)
+    c.rr(x0, y0, x1, y1, r, p.in_stroke, corners=corners, outline=True, width=2)
+
+
+def draw_left(c: Ctx, p: Pal):
+    # верхняя панель
+    c.rr(70, 78, 525, 132, 0, p.bar)
+    c.circle(134, 104, 17, p.bar_icon)
+    c.pill(170, 307, 104, 12, p.bar_title)
+    c.circle(480, 104, 17, p.bar_icon)
+
+    # out 1
+    out_bubble(c, p, 345, 150, 497, 191, corners=(True, True, False, True))
+    c.pill(361, 438, 166, 14, p.out_txt)
+    c.pill(419, 457, 182, 8, p.out_time)
+    c.check(465, 178, p.out_check)
+
+    # out 2 (медиа)
+    out_bubble(c, p, 190, 203, 497, 385, corners=(True, True, False, True))
+    c.rr(198, 209, 490, 333, 10, mix(p.out_b, (255, 255, 255, 255), 0.18) if lum(p.out_b) < 140
+         else mix(p.out_b, (0, 0, 0, 255), 0.12))
+    c.pill(198, 352, 349, 14, p.out_txt)
+    c.pill(428, 466, 370, 8, p.out_time)
+    c.check(472, 366, p.out_check)
+
+    # in 1 (аудио-файл)
+    in_bubble(c, p, 98, 397, 424, 481)
+    c.circle(144, 428, 26, p.in_play)
+    c.play(144, 428, 24, mix(p.in_b[:3] + (255,), (0, 0, 0, 255), 0.55))
+    c.pill(188, 334, 429, 14, p.in_name)
+    c.pill(188, 297, 437, 8, with_alpha(p.in_info, 1))
+    c.pill(124, 198, 465, 8, p.in_info)
+    c.pill(364, 403, 467, 8, p.in_info)
+
+    # in 2 (текст)
+    in_bubble(c, p, 98, 492, 379, 581, corners=(True, True, True, False))
+    c.pill(115, 312, 520, 14, p.in_txt)
+    c.pill(115, 228, 545, 14, with_alpha(p.in_txt, 0.55))
+    c.pill(323, 362, 564, 8, p.in_time)
+
+    # реакции
+    c.pill(115, 202, 608, 40, p.react_bg)
+    c.heart(135, 608, 24, p.react_tx)
+    c.pill(156, 194, 608, 8, p.react_tx)
+    c.pill(219, 286, 608, 40, with_alpha(p.react_bg, 0.45))
+    c.heart(239, 608, 24, with_alpha(p.react_tx, 0.5))
+    c.pill(259, 279, 608, 8, with_alpha(p.react_tx, 0.5))
+
+    # in 3 (голосовое) — обёртка; волна рисуется динамически
+    in_bubble(c, p, 98, 639, 397, 712, r=36)
+    c.pill(177, 232, 698, 8, p.in_info)
+    c.pill(346, 384, 699, 8, p.in_info)
+
+    # out 3, out 4
+    out_bubble(c, p, 307, 722, 497, 767, r=16, corners=(True, True, False, True))
+    c.pill(325, 439, 745, 14, p.out_txt)
+    out_bubble(c, p, 262, 770, 497, 826, r=16, corners=(True, True, False, True))
+    c.pill(279, 449, 789, 14, p.out_txt)
+    c.pill(279, 374, 805, 14, with_alpha(p.out_txt, 0.7))
+    c.pill(419, 457, 818, 8, p.out_time)
+    c.check(465, 814, p.out_check)
+
+    # out 5 (голосовое)
+    out_bubble(c, p, 217, 838, 497, 911, r=36, corners=(True, True, False, True))
+    c.pill(296, 341, 897, 8, p.out_time)
+    c.pill(423, 461, 897, 8, p.out_time)
+    c.check(469, 893, p.out_check)
+
+    # нижняя панель
+    c.rr(70, 927, 525, 1010, 0, p.panel)
+    c.rr(70, 926, 525, 928, 0, mix(p.panel, (255, 255, 255, 255), 0.12))
+    c.rr(88, 937, 507, 977, 20, mix(p.panel, (255, 255, 255, 255), 0.07) if lum(p.panel) < 140
+         else mix(p.panel, (0, 0, 0, 255), 0.06))
+    c.circle(111, 958, 11, p.panel_icon)
+    c.pill(135, 455, 958, 10, p.panel_hint)
+    c.circle(468, 958, 11, p.panel_icon)
+    c.circle(491, 958, 11, p.panel_icon)
+
+
+def draw_left_dynamic(c: Ctx, p: Pal, t1, t2, pulse=0.0):
+    """Подвижные элементы: волны голосовых и кнопки play."""
+    h1 = _wave(32, WAVE_SEED)
+    h2 = _wave(36, WAVE_SEED + 1)
+    c.circle(139, 675, 26, p.in_play)
+    c.play(140, 675, 24, mix(p.in_b[:3] + (255,), (0, 0, 0, 255), 0.55))
+    draw_wave(c, 176, 368, 675, 28, p.in_seek, p.in_seek_f, t1, h1)
+    c.circle(256, 874, 27, p.out_play)
+    c.play(257, 874, 24, mix(p.out_b[:3] + (255,), (0, 0, 0, 255), 0.35))
+    draw_wave(c, 295, 467, 874, 28, with_alpha(p.out_seek, 1), p.out_seek_f, t2, h2)
+
+
+def draw_right(c: Ctx, p: Pal):
+    c.rr(563, 78, 1016, 148, 0, p.bar)
+    c.circle(615, 112, 13, p.bar_icon)
+    c.pill(644, 781, 112, 12, p.bar_title)
+    c.circle(966, 112, 13, p.bar_icon)
+    c.circle(993, 112, 13, p.bar_icon)
+
+    # строка архива/поиска
+    c.circle(608, 169, 9, with_alpha(p.c_msg, 0.7))
+    c.pill(636, 744, 169, 8, p.c_name)
+    c.circle(966, 169, 9, with_alpha(p.c_msg, 0.7))
+    c.circle(993, 169, 9, with_alpha(p.c_msg, 0.7))
+
+    # выделенная (нижняя) строка
+    c.rr(563, 851, 1016, 983, 0, mix(p.window, (0, 0, 0, 255), 0.35) if lum(p.window) < 160
+         else mix(p.window, (0, 0, 0, 255), 0.06))
+
+    rows = [
+        # cy, letter, name_x1, msg_x1, date_y
+        (257, "А", 795, 740, 247),
+        (389, "Б", 817, 786, 378),
+        (521, "В", 840, 831, None),
+        (653, "Г", 863, 762, 643),
+        (785, "Д", 795, 808, 774),
+        (917, "Е", 818, 758, 906),
+    ]
+    for i, (cy, letter, nx, mx, dy) in enumerate(rows):
+        av = p.avatars[i % len(p.avatars)]
+        c.circle(622, cy, 34, av)
+        fg = p.av_text if lum(av) < 190 else (20, 20, 20, 255)
+        c.text(622, cy, 40, letter, fg)
+        ny = cy - 7 if i != 0 else cy - 7
+        c.pill(667, nx, cy - 7, 12, p.c_name)
+        if i == 5:
+            c.check(667, cy + 5, p.sent, True)
+            c.pill(684, mx, cy + 9, 8, p.c_msg)
+        else:
+            c.pill(667, mx, cy + 9, 8, p.c_msg)
+        if dy:
+            c.pill(946, 981, dy + 2, 8, p.c_date)
+        if i < 5:
+            c.rr(667, cy + 65, 1016, cy + 66, 0, mix(p.window, p.c_msg, 0.25))
+
+    # индикаторы справа
+    c.circle(963, 398, 10, p.unread)                       # непрочитанное
+    c.poly([(944, 513), (949, 513), (954, 509), (954, 520), (949, 516), (944, 516)], p.mute)  # mute
+    c.circle(968, 661, 11, p.c_msg)
+    c.heart(968, 661, 12, p.window)
+    c.circle(649, 809, 8, p.online)                        # онлайн
+    c.circle(649, 809, 8, mix(p.window, p.window, 0), outline=True, width=3)
+    c.circle(649, 809, 5, p.online)
+    c.circle(803, 250, 7, p.verified)                      # verified
+    c.poly([(800, 250), (802, 253), (807, 247)], mix(p.window, p.window, 0), line=True, width=1.5)
+
+    # FAB
+    c.circle(971, 968, 31, p.fab)
+    ic = p.fab_icon
+    c.rr(962, 966.5, 980, 969.5, 1.5, ic)
+    c.rr(969.5, 959, 972.5, 977, 1.5, ic)
+
+
+
+# ---------- сцена ----------
+
+FPS = 25
+LOOP_S = 6.0
+INTRO_DELAY_R = 0.08
+INTRO_DUR = 0.9
+INTRO_END = INTRO_DELAY_R + INTRO_DUR
+INTRO_DIST = 720
+
+
+def ease_out_back(x, s=1.0):
+    x = min(max(x, 0.0), 1.0) - 1
+    return 1 + x * x * ((s + 1) * x + s)
+
+
+def intro_off(t, start, delay):
+    x = (t - delay) / INTRO_DUR
+    return start * (1 - ease_out_back(x))
+
+
+def cover(im: Image.Image, w, h) -> Image.Image:
+    im = im.convert("RGB")
+    k = max(w / im.width, h / im.height)
+    nw, nh = max(w, round(im.width * k)), max(h, round(im.height * k))
+    im = im.resize((nw, nh), Image.LANCZOS)
+    l, t = (nw - w) // 2, (nh - h) // 2
+    return im.crop((l, t, l + w, t + h))
+
+
+class Scene:
+    def __init__(self, theme: Theme, shots=None):
+        self.p = Pal(theme)
+        self.shots = list(shots or [None, None])[:2]
+        while len(self.shots) < 2:
+            self.shots.append(None)
+        self.dynamic = any(s is None for s in self.shots)
+        self.left0 = self._phone(0)
+        self.right0 = self._phone(1)
+        self._bg, self._sh, self._mk = {}, {}, {}
+
+    def _phone(self, i):
+        box = LP if i == 0 else RP
+        w, h = (box[2] - box[0]) * S, (box[3] - box[1]) * S
+        if self.shots[i] is not None:
+            return cover(self.shots[i], w, h)
+        ph = _wall_image(self.p, w, h) if i == 0 else Image.new("RGB", (w, h), self.p.window[:3])
+        (draw_left if i == 0 else draw_right)(Ctx(ph, box[0], box[1]), self.p)
+        return ph
+
+    # --- динамические части (2x) ---
+    def phones(self, phase=0.0, static=False):
+        L, R = self.left0, self.right0
+        if self.shots[0] is None:
+            L = L.copy()
+            t1, t2 = (0.0, 0.55) if static else (phase % 1.0, (phase + 0.45) % 1.0)
+            draw_left_dynamic(Ctx(L, LP[0], LP[1]), self.p, t1, t2)
+        if self.shots[1] is None and not static:
+            R = R.copy()
+            k = 0.5 + 0.5 * math.sin(phase * 2 * math.pi)
+            Ctx(R, RP[0], RP[1]).circle(963, 398, 10 + 1.5 * k, self.p.unread)
+        return L, R
+
+    # --- кэши ---
+    def bg(self, sc):
+        if sc not in self._bg:
+            if 2 not in self._bg:
+                im = Image.new("RGB", (W * S, W * S), self.p.outer[:3])
+                Ctx(im).text_left(30, 1045, 26, WATERMARK, mix(self.p.outer, (255, 255, 255, 255), 0.85))
+                self._bg[2] = im
+            self._bg[sc] = self._bg[2] if sc == 2 else self._bg[2].resize((W * sc, W * sc), Image.LANCZOS)
+        return self._bg[sc]
+
+    def shadow(self, sc, i):
+        k = (sc, i)
+        if k not in self._sh:
+            box = LP if i == 0 else RP
+            m = 70
+            w, h = box[2] - box[0], box[3] - box[1]
+            im = Image.new("L", ((w + 2 * m) * S, (h + 2 * m) * S), 0)
+            ImageDraw.Draw(im).rounded_rectangle([m * S, (m + 10) * S, (m + w) * S, (m + h + 10) * S], PR * S, fill=150)
+            im = im.filter(ImageFilter.GaussianBlur(22 * S))
+            if sc != 2:
+                im = im.resize((im.width * sc // S, im.height * sc // S), Image.LANCZOS)
+            self._sh[k] = (im, m * sc)
+        return self._sh[k]
+
+    def mask(self, sc, i):
+        k = (sc, i)
+        if k not in self._mk:
+            box = LP if i == 0 else RP
+            w, h = (box[2] - box[0]) * S, (box[3] - box[1]) * S
+            im = Image.new("L", (w, h), 0)
+            ImageDraw.Draw(im).rounded_rectangle([0, 0, w - 1, h - 1], PR * S, fill=255)
+            if sc != 2:
+                im = im.resize((w * sc // S, h * sc // S), Image.LANCZOS)
+            self._mk[k] = im
+        return self._mk[k]
+
+    def compose(self, sc, L, R, offL=0.0, offR=0.0):
+        im = self.bg(sc).copy()
+        for i, (ph, off) in enumerate(((L, offL), (R, offR))):
+            box = LP if i == 0 else RP
+            sh, m = self.shadow(sc, i)
+            x, y = box[0] * sc, box[1] * sc + int(off * sc)
+            im.paste((0, 0, 0), (x - m, y - m), sh)
+            im.paste(ph, (x, y), self.mask(sc, i))
+        return im
+
+    # --- выходы ---
+    def photo(self) -> Image.Image:
+        L, R = self.phones(static=True)
+        return self.compose(2, L, R).resize((W, W), Image.LANCZOS)
+
+    def phone_images(self):
+        L, R = self.phones(static=True)
+        return L, R
+
+    def frame(self, t, out=720):
+        phase = (t % LOOP_S) / LOOP_S
+        L, R = self.phones(phase)
+        if L.width == self.left0.width and self.dynamic:
+            L = L.resize((L.width // 2, L.height // 2), Image.BILINEAR)
+            R = R.resize((R.width // 2, R.height // 2), Image.BILINEAR)
+        else:
+            L = L.resize((L.width // 2, L.height // 2), Image.BILINEAR)
+            R = R.resize((R.width // 2, R.height // 2), Image.BILINEAR)
+        im = self.compose(1, L, R, intro_off(t, INTRO_DIST, 0.0), intro_off(t, -INTRO_DIST, INTRO_DELAY_R))
+        return im.resize((out, out), Image.LANCZOS)
+
+
+def render_preview(theme: Theme, shots=None) -> Image.Image:
+    return Scene(theme, shots).photo()
+
+
+def _encode(frames, path, out):
+    pr = subprocess.Popen([
+        "ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{out}x{out}",
+        "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "25",
+        "-preset", "veryfast", "-g", str(FPS), "-an", path], stdin=subprocess.PIPE)
+    for fr in frames:
+        pr.stdin.write(fr.tobytes())
+    pr.stdin.close()
+    if pr.wait() != 0:
+        raise RuntimeError("ffmpeg failed")
+
+
+def render_video(theme: Theme, out_path: str, seconds: int = 59, shots=None, out: int = 720):
+    """Интро (телефоны выезжают) один раз, дальше зацикленный участок до `seconds`."""
+    sc = Scene(theme, shots)
+    n_intro = int(round((INTRO_END + 0.15) * FPS))
+    intro_len = n_intro / FPS
+    with tempfile.TemporaryDirectory() as tmp:
+        ip, lp = os.path.join(tmp, "intro.mp4"), os.path.join(tmp, "loop.mp4")
+        _encode((sc.frame(i / FPS, out) for i in range(n_intro)), ip, out)
+        if sc.dynamic:
+            n_loop = int(LOOP_S * FPS)
+            _encode((sc.frame(intro_len + i / FPS, out) for i in range(n_loop)), lp, out)
+            loop_len = n_loop / FPS
+        else:
+            still = sc.frame(intro_len + 1, out)
+            _encode((still for _ in range(FPS)), lp, out)
+            loop_len = 1.0
+        k = int(math.ceil(max(0.0, seconds - intro_len) / loop_len)) + 1
+        lst = os.path.join(tmp, "l.txt")
+        with open(lst, "w") as f:
+            f.write(f"file '{ip}'\n" + f"file '{lp}'\n" * k)
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lst,
+                        "-t", str(seconds), "-c", "copy", "-movflags", "+faststart", out_path], check=True)
