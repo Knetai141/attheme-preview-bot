@@ -91,7 +91,7 @@ input[type=file]{display:none}
   <label style="margin-top:8px">Размер<input type="range" id="sc" min="0.1" max="3" step="0.01"></label>
   <label>Поворот<input type="range" id="rot" min="-180" max="180" step="1"></label>
   <label>Прозрачность<input type="range" id="op" min="0.1" max="1" step="0.01"></label>
-  <label class="inl" id="loopW"><input type="checkbox" id="loop"> Зациклить TGS</label>
+  <div class="grid2" id="playW" style="margin-top:8px"><label>Воспроизведение<select id="pmode"><option value="hold">Играть и пауза</option><option value="loop">Зациклить</option></select></label><label>Играть, с<input type="number" id="hold" min="0.2" max="10" step="0.1"></label></div>
   <div class="row" style="margin-top:8px">
    <button id="bUp">⬆ Выше</button><button id="bDown">⬇ Ниже</button>
    <button id="bDup">⧉</button><button id="bDel">🗑</button>
@@ -122,7 +122,7 @@ if(tg){tg.ready();tg.expand();}
 if(initData){$('bSend').style.display='';$('bMy').style.display='';}
 const W=1088, LP=[70,78,525,1010], RP=[563,78,1016,1010], PR=58;
 const INTRO_R=0.08, INTRO_D=0.9, DIST=720;
-const S={shots:[null,null],bg:'#202020',layers:[],sel:null,playing:true,t0:performance.now(),pausedT:0,uid:0};
+const S={seen:new Set(),emoLast:0,shots:[null,null],bg:'#202020',layers:[],sel:null,playing:true,t0:performance.now(),pausedT:0,uid:0};
 const cv=$('cv'), cx=cv.getContext('2d');
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 const eob=x=>{x=clamp(x,0,1)-1;return 1+x*x*(2*x+1)}; // easeOutBack
@@ -171,12 +171,17 @@ function fxState(l,t){
  return {a,s,dx,dy,r};
 }
 
-function layerFrame(l,t){
- if(l.kind!=='tgs') return l.img;
- const lt=Math.max(0,t-l.delay); const d=l.tdur;
- const tt=l.loop?(lt%d):Math.min(lt,d-1e-3);
- l.anim.goToAndStop(Math.min(l.anim.totalFrames-1,tt*l.anim.frameRate),true);
- return l.cv;
+function playTime(l,t){ // время внутри анимации: цикл или «играть N сек и пауза»
+ const lt=Math.max(0,t-l.delay), d=l.tdur;
+ return (l.pmode==='hold'?Math.min(lt,l.hold):lt)%d;
+}
+function drawLayer(c,l,t){
+ const x=-l.bw/2,y=-l.bh/2;
+ if(l.kind==='tgs'){const tt=playTime(l,t);
+  l.anim.goToAndStop(Math.min(l.anim.totalFrames-1,tt*l.anim.frameRate),true);c.drawImage(l.cv,x,y,l.bw,l.bh)}
+ else if(l.kind==='sprite'){const fi=Math.min(l.frames-1,Math.floor(playTime(l,t)*l.fps)),fw=l.img.width/l.frames;
+  c.drawImage(l.img,fi*fw,0,fw,l.img.height,x,y,l.bw,l.bh)}
+ else c.drawImage(l.img,x,y,l.bw,l.bh);
 }
 
 function render(c,size,t,ui){
@@ -187,10 +192,9 @@ function render(c,size,t,ui){
  c.fillText('@QQattheme',30,1054);
  for(const l of S.layers){
   const f=fxState(l,t); if(!f) continue;
-  const src=layerFrame(l,t);
   c.save(); c.globalAlpha=f.a*l.op;
   c.translate(l.x+f.dx,l.y+f.dy); c.rotate(l.rot*Math.PI/180+f.r); c.scale(l.s*f.s,l.s*f.s);
-  c.drawImage(src,-l.bw/2,-l.bh/2,l.bw,l.bh); c.restore();
+  drawLayer(c,l,t); c.restore();
  }
  if(ui&&S.sel){const l=S.sel; c.save(); c.translate(l.x,l.y); c.rotate(l.rot*Math.PI/180);
   c.strokeStyle='#e8473d'; c.lineWidth=3; c.setLineDash([10,8]); c.strokeRect(-l.bw*l.s/2,-l.bh*l.s/2,l.bw*l.s,l.bh*l.s); c.restore();}
@@ -231,22 +235,23 @@ $('bMy').onclick=async()=>{say('Беру последнюю тему…');
 
 // ---- слои ----
 let lid=0;
-async function readTgs(f){
- const buf=new Uint8Array(await f.arrayBuffer()); let txt;
+async function readTgs(f){return parseTgs(new Uint8Array(await f.arrayBuffer()))}
+async function parseTgs(buf){ let txt;
  if(buf[0]===0x1f&&buf[1]===0x8b){txt=await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text()}
  else txt=new TextDecoder().decode(buf);
  return JSON.parse(txt);
 }
+function mkTgs(data){const c=document.createElement('canvas');c.width=c.height=512;
+ const anim=lottie.loadAnimation({renderer:'canvas',loop:false,autoplay:false,animationData:data,
+  rendererSettings:{context:c.getContext('2d'),clearCanvas:true,preserveAspectRatio:'xMidYMid meet'}});
+ return {cv:c,anim,tdur:anim.totalFrames/anim.frameRate}}
 $('fl').onchange=async e=>{
  for(const f of [...e.target.files]){
   try{
    const L={id:++lid,name:f.name.replace(/\.[^.]+$/,'').slice(0,14),x:W/2,y:W/2,s:1,rot:0,op:1,fx:'pop',idle:'float',
-     delay:Math.min(introEnd()+S.layers.length*.3,6),dur:.6,loop:true};
+     delay:Math.min(introEnd()+S.layers.length*.3,6),dur:.6,pmode:'loop',hold:3};
    if(/\.(tgs|json|lottie)$/i.test(f.name)){
-    const data=await readTgs(f); const c=document.createElement('canvas'); c.width=c.height=512;
-    const anim=lottie.loadAnimation({renderer:'canvas',loop:false,autoplay:false,animationData:data,
-      rendererSettings:{context:c.getContext('2d'),clearCanvas:true,preserveAspectRatio:'xMidYMid meet'}});
-    Object.assign(L,{kind:'tgs',cv:c,anim,tdur:anim.totalFrames/anim.frameRate,bw:300,bh:300});
+    Object.assign(L,{kind:'tgs',...mkTgs(await readTgs(f)),bw:300,bh:300});
     // хвост кратен длительности стикера
     const k=Math.max(1,Math.round(6/L.tdur)); const best=[...$('tail').options].reduce((a,o)=>Math.abs(o.value-k*L.tdur)<Math.abs(a.value-k*L.tdur)?o:a);
     $('tail').value=best.value;
@@ -261,16 +266,16 @@ $('fl').onchange=async e=>{
 };
 function select(l){S.sel=l;chips();const p=$('props');p.style.display=l?'':'none';if(!l)return;
  $('fx').value=l.fx;$('idle').value=l.idle;$('delay').value=l.delay;$('dur').value=l.dur;$('sc').value=l.s;
- $('rot').value=l.rot;$('op').value=l.op;$('loopW').style.display=l.kind==='tgs'?'':'none';$('loop').checked=l.loop}
+ $('rot').value=l.rot;$('op').value=l.op;$('playW').style.display=(l.kind==='tgs'||l.kind==='sprite')?'':'none';$('pmode').value=l.pmode||'loop';$('hold').value=l.hold||3}
 function chips(){const c=$('chips');c.innerHTML='';S.layers.forEach(l=>{const d=document.createElement('div');
- d.className='chip'+(l===S.sel?' on':'');d.textContent=(l.kind==='tgs'?'✨ ':'🖼 ')+l.name;d.onclick=()=>select(l);c.appendChild(d)})}
+ d.className='chip'+(l===S.sel?' on':'');d.textContent=(l.kind==='img'?'🖼 ':'✨ ')+l.name;d.onclick=()=>select(l);c.appendChild(d)})}
 const bind=(id,key,num)=>$(id).oninput=e=>{if(!S.sel)return;S.sel[key]=num?+e.target.value:e.target.value};
 bind('fx','fx');bind('idle','idle');bind('delay','delay',1);bind('dur','dur',1);bind('sc','s',1);bind('rot','rot',1);bind('op','op',1);
-$('loop').onchange=e=>{if(S.sel)S.sel.loop=e.target.checked};
+bind('pmode','pmode');bind('hold','hold',1);
 $('bDel').onclick=()=>{if(!S.sel)return;S.layers=S.layers.filter(l=>l!==S.sel);select(S.layers[S.layers.length-1]||null)};
 $('bUp').onclick=()=>{const i=S.layers.indexOf(S.sel);if(i<S.layers.length-1){[S.layers[i],S.layers[i+1]]=[S.layers[i+1],S.layers[i]]}};
 $('bDown').onclick=()=>{const i=S.layers.indexOf(S.sel);if(i>0){[S.layers[i],S.layers[i-1]]=[S.layers[i-1],S.layers[i]]}};
-$('bDup').onclick=()=>{const l=S.sel;if(!l||l.kind==='tgs'){say('Дублировать можно PNG-слои');return}
+$('bDup').onclick=()=>{const l=S.sel;if(!l||l.kind!=='img'){say('Дублировать можно PNG-слои');return}
  const n={...l,id:++lid,x:l.x+40,y:l.y+40};S.layers.push(n);select(n)};
 
 // ---- перетаскивание ----
@@ -316,6 +321,26 @@ $('bMp4').onclick=async()=>{busy(true);try{say('Записываю…');const b=
  catch(e){console.error(e);say('Ошибка записи')}busy(false)};
 $('bPng').onclick=()=>{const c=document.createElement('canvas');c.width=c.height=W;render(c.getContext('2d'),W,introEnd()+.05,false);
  c.toBlob(async b=>{if(initData){const r=await post(b,'photo','send');say(r.ok?'PNG отправлен в чат ✅':'Ошибка')}else dl(b,'preview.png')},'image/png')};
+
+// ---- эмодзи из чата бота ----
+async function addEmoji(it){
+ if(S.seen.has(it.id))return; S.seen.add(it.id);
+ const bytes=Uint8Array.from(atob(it.b64),c=>c.charCodeAt(0));
+ const n=S.layers.length;
+ const L={id:++lid,name:it.name||'emoji',x:W/2+((n%5)-2)*70,y:W/2+((n%3)-1)*60,s:1,rot:0,op:1,fx:'pop',idle:'none',
+  delay:Math.min(introEnd()+.2,4),dur:.5,pmode:'hold',hold:3,bw:220,bh:220};
+ if(it.kind==='tgs'){Object.assign(L,{kind:'tgs',...mkTgs(await parseTgs(bytes))})}
+ else if(it.kind==='sprite'){const img=await createImageBitmap(new Blob([bytes],{type:'image/png'}));
+  Object.assign(L,{kind:'sprite',img,frames:it.frames,fps:it.fps,tdur:it.frames/it.fps});}
+ else{const img=await createImageBitmap(new Blob([bytes]));const k=220/Math.max(img.width,img.height);
+  Object.assign(L,{kind:'img',img,bw:img.width*k,bh:img.height*k})}
+ if(L.tdur){const d=L.tdur;L.hold=Math.min(9,+(d*Math.max(1,Math.round(3/d))).toFixed(2))} // пауза в конце цикла
+ S.layers.push(L); select(L);
+ S.playing=true;S.t0=performance.now()-Math.max(0,L.delay-.15)*1000;$('bPlay').textContent='⏸ Пауза';
+}
+async function poll(){try{const r=await fetch('/api/emoji?after='+S.emoLast,{headers:{'X-Init-Data':initData}});
+ if(r.ok){const j=await r.json();S.emoLast=j.last;for(const it of j.items)await addEmoji(it)}}catch(e){}}
+if(initData){poll();setInterval(poll,2000)}
 
 loop();
 </script>

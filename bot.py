@@ -13,7 +13,9 @@ from PIL import Image
 
 from attheme import Theme
 from render import render_preview, render_video
-from web import start_web
+from stickers import (animated_map, custom_ids, file_bytes, render_static, unicode_emojis,
+                      video_to_sprite)
+from web import add_emoji, start_web
 
 logging.basicConfig(level=logging.INFO)
 BOT_TOKEN = os.environ["BOT_TOKEN"]
@@ -192,6 +194,74 @@ async def on_doc(m: Message, bot: Bot):
     except Exception:
         logging.exception("render failed")
         await status.edit_text("Не получилось обработать тему 😢")
+
+
+async def push_sticker(bot: Bot, uid: int, st, name: str = "emoji") -> bool:
+    """Скачивает стикер/эмодзи и кладёт в очередь редактора."""
+    data = await file_bytes(bot, st.file_id)
+    if st.is_animated:
+        add_emoji(uid, name, "tgs", data)
+    elif st.is_video:
+        png, n, fps = await video_to_sprite(data)
+        add_emoji(uid, name, "sprite", png, frames=n, fps=fps)
+    else:
+        add_emoji(uid, name, "img", data)
+    return True
+
+
+async def emoji_reply(m: Message, count: int):
+    if not count:
+        return
+    rows = []
+    if WEBAPP_URL:
+        rows = [[InlineKeyboardButton(text="✏️ Открыть редактор", web_app=WebAppInfo(url=WEBAPP_URL))]]
+    await m.answer(f"✨ Добавил на экран: {count}. Открой редактор — они уже там: таскай пальцем, "
+                   "анимация играет первые секунды и встаёт на паузу.",
+                   reply_markup=InlineKeyboardMarkup(inline_keyboard=rows) if rows else None)
+
+
+@dp.message(F.sticker)
+async def on_sticker(m: Message, bot: Bot):
+    try:
+        await push_sticker(bot, m.from_user.id, m.sticker, m.sticker.emoji or "sticker")
+        await emoji_reply(m, 1)
+    except Exception:
+        logging.exception("sticker failed")
+        await m.answer("Не смог взять этот стикер.")
+
+
+@dp.message(F.text & ~F.text.startswith("/"))
+async def on_text(m: Message, bot: Bot):
+    uid, n, miss = m.from_user.id, 0, []
+    try:
+        ids = custom_ids(m.entities)
+        if ids:
+            for st in await bot.get_custom_emoji_stickers(ids):
+                await push_sticker(bot, uid, st, st.emoji or "emoji")
+                n += 1
+        amap = None
+        for ch in unicode_emojis(m.text, m.entities):
+            amap = amap or await animated_map(bot)
+            st = amap.get(ch.replace("\ufe0f", ""))
+            if st:
+                await push_sticker(bot, uid, st, ch)
+                n += 1
+                continue
+            png = render_static(ch)
+            if png:
+                add_emoji(uid, ch, "img", png)
+                n += 1
+            else:
+                miss.append(ch)
+    except Exception:
+        logging.exception("emoji failed")
+        return await m.answer("Не получилось обработать эмодзи 😢")
+    if not n and not miss:
+        return await m.answer("Отправь файл <b>.attheme</b> или эмодзи — я выведу его на экран редактора.",
+                              parse_mode="HTML")
+    if miss:
+        await m.answer("Нет анимации для: " + " ".join(miss))
+    await emoji_reply(m, n)
 
 
 async def main():

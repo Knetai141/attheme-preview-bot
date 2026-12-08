@@ -20,6 +20,30 @@ from render import Scene
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 MAX_BODY = 40 * 1024 * 1024
+EMOJI: dict = {}   # uid -> {"seq": int, "items": [...]}  (последние 8 эмодзи пользователя)
+
+
+def add_emoji(uid: int, name: str, kind: str, data: bytes, **meta) -> int:
+    st = EMOJI.setdefault(uid, {"seq": 0, "items": []})
+    st["seq"] += 1
+    st["items"].append({"id": st["seq"], "name": name, "kind": kind,
+                        "b64": base64.b64encode(data).decode(), **meta})
+    del st["items"][:-8]
+    return st["seq"]
+
+
+async def api_emoji(request: web.Request):
+    uid = check_init_data(request.headers.get("X-Init-Data", ""), request.app["token"])
+    if not uid:
+        return web.json_response({"error": "open inside Telegram"}, status=403)
+    try:
+        after = int(request.query.get("after", "0"))
+    except ValueError:
+        after = 0
+    st = EMOJI.get(uid, {"seq": 0, "items": []})
+    return web.json_response({"items": [i for i in st["items"] if i["id"] > after], "last": st["seq"]})
+
+
 sem = asyncio.Semaphore(int(os.getenv("MAX_PARALLEL", "2")))
 
 
@@ -149,6 +173,7 @@ async def start_web(bot, token, pending):
     app.router.add_get("/healthz", lambda r: web.Response(text="ok"))
     app.router.add_post("/api/phones", api_phones)
     app.router.add_post("/api/send", api_send)
+    app.router.add_get("/api/emoji", api_emoji)
     app.router.add_static("/static", STATIC)
     runner = web.AppRunner(app)
     await runner.setup()
