@@ -59,7 +59,10 @@ input[type=file]{display:none}
   <button id="bS2">📱 Фото 2 (список)</button>
   <button id="bTheme">🎨 Из .attheme</button>
   <button id="bMy" style="display:none">🤖 Моя тема из бота</button>
+  <button id="bAv">🧑 Аватарка чата</button>
+  <button id="bBtn">Кнопка: 🎤 микрофон</button>
  </div>
+ <div class="hint">Аватарка и кнопка (🎤 / ➤) применяются к теме из .attheme или из бота.</div>
  <div class="row" style="margin-top:8px">
   <label>Фон<input type="color" id="bgc" value="#202020"></label>
   <label>Цикл после появления
@@ -112,7 +115,7 @@ input[type=file]{display:none}
 </div>
 </div>
 
-<input type="file" id="f1" accept="image/*"><input type="file" id="f2" accept="image/*">
+<input type="file" id="fav" accept="image/*"><input type="file" id="f1" accept="image/*"><input type="file" id="f2" accept="image/*">
 <input type="file" id="fth" accept=".attheme,*/*"><input type="file" id="fl" accept="image/*,.tgs,.json,.lottie" multiple>
 
 <script>
@@ -227,11 +230,19 @@ async function loadPhones(res){
  const j=await res.json(); const mk=async u=>createImageBitmap(await (await fetch(u)).blob());
  S.shots=[await mk(j.left),await mk(j.right)]; say('Тема загружена');
 }
-$('fth').onchange=async e=>{const f=e.target.files[0]; e.target.value=''; if(!f)return;
- say('Рисую тему…'); const fd=new FormData(); fd.append('theme',f);
- const h=initData?{'X-Init-Data':initData}:{}; await loadPhones(await fetch('/api/phones',{method:'POST',body:fd,headers:h}))};
-$('bMy').onclick=async()=>{say('Беру последнюю тему…');
- await loadPhones(await fetch('/api/phones',{method:'POST',headers:{'X-Init-Data':initData}}))};
+S.theme=null;S.avatar=null;S.send=false;
+async function reloadTheme(){
+ if(!S.theme){say(S.send?'Кнопка: отправить (применится к теме)':'Кнопка: микрофон (применится к теме)');return}
+ say('Рисую тему…'); const fd=new FormData();
+ if(S.theme.file)fd.append('theme',S.theme.file);
+ fd.append('send',S.send?'1':'0'); if(S.avatar)fd.append('avatar',S.avatar);
+ const h=initData?{'X-Init-Data':initData}:{};
+ await loadPhones(await fetch('/api/phones',{method:'POST',body:fd,headers:h}))}
+$('fth').onchange=async e=>{const f=e.target.files[0]; e.target.value=''; if(!f)return; S.theme={file:f}; await reloadTheme()};
+$('bMy').onclick=async()=>{S.theme={my:true}; await reloadTheme()};
+$('bAv').onclick=()=>$('fav').click();
+$('fav').onchange=async e=>{const f=e.target.files[0]; e.target.value=''; if(!f)return; S.avatar=f; await reloadTheme()};
+$('bBtn').onclick=async()=>{S.send=!S.send;$('bBtn').textContent='Кнопка: '+(S.send?'➤ отправить':'🎤 микрофон'); await reloadTheme()};
 
 // ---- слои ----
 let lid=0;

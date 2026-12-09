@@ -85,23 +85,37 @@ def _png_b64(im):
 
 
 async def api_phones(request: web.Request):
-    """Две «картинки телефонов» по .attheme (из файла или последней темы пользователя)."""
-    theme = None
-    raw = None
+    """Две «картинки телефонов» по .attheme (файл или последняя тема пользователя).
+    Необязательно: send=1 (кнопка «отправить» вместо микрофона), avatar=<файл> (аватарка в шапке чата)."""
+    from PIL import Image
+    theme, send, avatar = None, None, None
     if request.content_type.startswith("multipart"):
         form = await request.post()
         f = form.get("theme")
         if f is not None and hasattr(f, "file"):
-            raw = f.file.read()
-            theme = Theme(raw, "theme")
+            theme = Theme(f.file.read(), "theme")
+        if "send" in form:
+            send = str(form.get("send")) == "1"
+        a = form.get("avatar")
+        if a is not None and hasattr(a, "file"):
+            try:
+                avatar = Image.open(io.BytesIO(a.file.read())).convert("RGB")
+            except Exception:
+                avatar = None
+    st = {}
     if theme is None:
         uid = check_init_data(request.headers.get("X-Init-Data", ""), request.app["token"])
-        theme = request.app["pending"].get(uid, {}).get("theme") if uid else None
-    if theme is None or not theme.colors:
+        st = request.app["pending"].get(uid, {}) if uid else {}
+        theme = st.get("theme")
+    if theme is None or len(theme.colors) < 5:
         return web.json_response({"error": "no theme"}, status=400)
+    if send is None:
+        send = bool(st.get("send", False))
+    if avatar is None:
+        avatar = st.get("avatar")
 
     def work():
-        L, R = Scene(theme).phone_images()
+        L, R = Scene(theme, None, avatar, send).phone_images()
         return {"left": _png_b64(L), "right": _png_b64(R), "w": L.width, "h": L.height,
                 "w2": R.width, "h2": R.height}
     async with sem:

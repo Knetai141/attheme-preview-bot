@@ -32,6 +32,8 @@ DEFAULTS = {
     "chat_messagePanelBackground": 0xFFFFFFFF,
     "chat_messagePanelHint": 0xFFA4A4A4,
     "chat_messagePanelIcons": 0xFF8A8A8A,
+    "chat_messagePanelSend": 0xFF62A0D6,
+    "chat_messagePanelVoiceBackground": 0xFF5B9BD5,
     "chats_name": 0xFF000000,
     "chats_message": 0xFF8A8A8A,
     "chats_date": 0xFF999999,

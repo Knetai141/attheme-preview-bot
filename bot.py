@@ -43,8 +43,11 @@ class Pending(OrderedDict):
 pending = Pending()
 
 
-def kb(uid_has_theme=True):
-    rows = [[InlineKeyboardButton(text="🖼 Вставить свои скриншоты", callback_data="shots")]]
+def kb(st=None):
+    send = bool(st and st.get("send"))
+    rows = [[InlineKeyboardButton(text="🖼 Вставить свои скриншоты", callback_data="shots")],
+            [InlineKeyboardButton(text="🧑 Аватарка чата", callback_data="avatar"),
+             InlineKeyboardButton(text="Кнопка: " + ("➤ отправить" if send else "🎤 микрофон"), callback_data="btn")]]
     if WEBAPP_URL:
         rows.append([InlineKeyboardButton(text="✏️ Редактор (PNG / TGS поверх)", web_app=WebAppInfo(url=WEBAPP_URL))])
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -62,15 +65,16 @@ async def send_result(m: Message, uid: int, caption: str, with_kb: bool):
     shots = [im for _, im in st["shots"]] if st["shots"] else None
     shots = (shots + [None, None])[:2] if shots else None
     async with sem:
-        img = await asyncio.to_thread(render_preview, st["theme"], shots)
+        av, snd = st.get("avatar"), st.get("send", False)
+        img = await asyncio.to_thread(render_preview, st["theme"], shots, av, snd)
         pb = io.BytesIO()
         img.save(pb, "PNG")
         await m.answer_photo(BufferedInputFile(pb.getvalue(), "preview.png"), caption=caption,
-                             reply_markup=kb() if with_kb else None)
+                             reply_markup=kb(st) if with_kb else None)
         status = await m.answer("⏳ Рендерю анимацию…")
         with tempfile.TemporaryDirectory() as tmp:
             out = os.path.join(tmp, "preview.mp4")
-            await asyncio.to_thread(render_video, st["theme"], out, VIDEO_SECONDS, shots)
+            await asyncio.to_thread(render_video, st["theme"], out, VIDEO_SECONDS, shots, 720, av, snd)
             await m.answer_animation(FSInputFile(out, "preview.mp4"), width=720, height=720,
                                      duration=VIDEO_SECONDS)
         await status.delete()
@@ -97,8 +101,9 @@ async def shots_cmd(m: Message):
     uid = m.from_user.id
     st = pending.get(uid)
     if not st:
-        pending[uid] = st = {"theme": default_theme(), "title": "Превью", "shots": [], "waiting": True, "busy": False}
-    st.update(shots=[], waiting=True)
+        pending[uid] = st = {"theme": default_theme(), "title": "Превью", "shots": [], "waiting": True, "busy": False,
+                           "avatar": None, "send": False, "waiting_avatar": False}
+    st.update(shots=[], waiting=True, waiting_avatar=False)
     await m.answer("Пришли 2 скриншота: <b>1 — чат</b>, <b>2 — список чатов</b> (можно альбомом). "
                    "Они заполнят рамки целиком. Если пришлёшь один — /done, второй останется из темы.",
                    parse_mode="HTML")
@@ -109,10 +114,54 @@ async def shots_cb(c: CallbackQuery):
     st = pending.get(c.from_user.id)
     if not st:
         return await c.answer("Сначала отправь .attheme", show_alert=True)
-    st.update(shots=[], waiting=True)
+    st.update(shots=[], waiting=True, waiting_avatar=False)
     await c.message.answer("Пришли 2 скриншота: <b>1 — чат</b>, <b>2 — список чатов</b> (можно альбомом). "
                            "Если только один — /done.", parse_mode="HTML")
     await c.answer()
+
+
+@dp.callback_query(F.data == "avatar")
+async def avatar_cb(c: CallbackQuery):
+    st = pending.get(c.from_user.id)
+    if not st:
+        return await c.answer("Сначала отправь .attheme", show_alert=True)
+    st["waiting_avatar"], st["waiting"] = True, False
+    await c.message.answer("Пришли фото для аватарки в шапке чата (квадратом обрежу по центру). "
+                           "/noavatar — убрать аватарку.")
+    await c.answer()
+
+
+@dp.message(Command("noavatar"))
+async def noavatar(m: Message):
+    st = pending.get(m.from_user.id)
+    if not st:
+        return await m.answer("Сначала отправь .attheme")
+    st["avatar"], st["waiting_avatar"] = None, False
+    await rerender(m, m.from_user.id)
+
+
+@dp.callback_query(F.data == "btn")
+async def btn_cb(c: CallbackQuery):
+    st = pending.get(c.from_user.id)
+    if not st:
+        return await c.answer("Сначала отправь .attheme", show_alert=True)
+    st["send"] = not st.get("send", False)
+    await c.answer("Кнопка: " + ("отправить" if st["send"] else "микрофон"))
+    await rerender(c.message, c.from_user.id)
+
+
+async def rerender(m: Message, uid: int):
+    st = pending[uid]
+    if st["busy"]:
+        return
+    st["busy"] = True
+    try:
+        await send_result(m, uid, f"🎨 {st['title']}", with_kb=True)
+    except Exception:
+        logging.exception("render failed")
+        await m.answer("Не получилось обработать 😢")
+    finally:
+        st["busy"] = False
 
 
 @dp.message(Command("done"))
@@ -151,8 +200,16 @@ async def load_image(bot: Bot, file_id: str) -> Image.Image:
 async def on_photo(m: Message, bot: Bot):
     uid = m.from_user.id
     st = pending.get(uid)
+    if st and st.get("waiting_avatar"):
+        f = m.photo[-1] if m.photo else m.document
+        try:
+            st["avatar"] = await load_image(bot, f.file_id)
+        except Exception:
+            return await m.answer("Не смог открыть картинку.")
+        st["waiting_avatar"] = False
+        return await rerender(m, uid)
     if not st or not st.get("waiting"):
-        return await m.answer("Чтобы вставить скриншоты — сначала /shots или кнопка под превью.")
+        return await m.answer("Чтобы вставить скриншоты — сначала /shots, а аватарку — кнопка под превью.")
     f = m.photo[-1] if m.photo else m.document
     if f.file_size and f.file_size > MAX_PHOTO:
         return await m.answer("Файл слишком большой.")
@@ -179,7 +236,8 @@ async def handle_theme(m: Message, raw: bytes, title: str):
         theme = Theme(raw, title)
         if len(theme.colors) < 5:
             return await status.edit_text("Не нашёл цветов в файле — это точно .attheme?")
-        pending[uid] = {"theme": theme, "title": title, "shots": [], "waiting": False, "busy": False}
+        pending[uid] = {"theme": theme, "title": title, "shots": [], "waiting": False, "busy": False,
+                        "avatar": None, "send": False, "waiting_avatar": False}
         await send_result(m, uid, f"🎨 {title}", with_kb=True)
         await status.delete()
     except Exception:

@@ -99,6 +99,13 @@ class Ctx:
                 d.polygon(Q, fill=255)
         self._layer((min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad), color, fn)
 
+    def photo_circle(self, cx, cy, r, im):
+        d = int(2 * r * S)
+        x, y = self._p(cx - r, cy - r)
+        m = Image.new("L", (d, d), 0)
+        ImageDraw.Draw(m).ellipse([0, 0, d - 1, d - 1], fill=255)
+        self.img.paste(cover(im, d, d), (int(x), int(y)), m)
+
     def check(self, x, y, color, double=True):
         self.poly([(x, y + 4), (x + 4, y + 8), (x + 12, y)], color, line=True, width=2)
         if double:
@@ -185,6 +192,10 @@ class Pal:
         self.fab_icon = g("chats_actionIcon")
         self.divider = g("divider")
         self.av_text = g("avatar_text")
+        self.send_col = g("chat_messagePanelSend", "chat_messagePanelVoiceBackground", "chats_actionButtonBackground")
+        self.voice_col = g("chat_messagePanelVoiceBackground", "chat_messagePanelSend", "chats_actionButtonBackground")
+        self.avatar = None   # PIL-картинка аватарки в шапке чата
+        self.send = False    # False — микрофон, True — кнопка «отправить»
         self.avatars = [g("avatar_backgroundRed"), g("avatar_backgroundOrange"),
                         g("avatar_backgroundViolet"), g("avatar_backgroundGreen"),
                         g("avatar_backgroundCyan"), g("avatar_backgroundBlue")]
@@ -249,7 +260,10 @@ def in_bubble(c, p, x0, y0, x1, y1, r=16, corners=None):
 def draw_left(c: Ctx, p: Pal):
     # верхняя панель
     c.rr(70, 78, 525, 132, 0, p.bar)
-    c.circle(134, 104, 17, p.bar_icon)
+    if p.avatar is not None:
+        c.photo_circle(134, 104, 19, p.avatar)
+    else:
+        c.circle(134, 104, 17, p.bar_icon)
     c.pill(170, 307, 104, 12, p.bar_title)
     c.circle(480, 104, 17, p.bar_icon)
 
@@ -316,9 +330,26 @@ def draw_left(c: Ctx, p: Pal):
     c.rr(88, 937, 507, 977, 20, mix(p.panel, (255, 255, 255, 255), 0.07) if lum(p.panel) < 140
          else mix(p.panel, (0, 0, 0, 255), 0.06))
     c.circle(111, 958, 11, p.panel_icon)
-    c.pill(135, 455, 958, 10, p.panel_hint)
-    c.circle(468, 958, 11, p.panel_icon)
-    c.circle(491, 958, 11, p.panel_icon)
+    c.pill(135, 440, 958, 10, p.panel_hint)
+    c.circle(461, 958, 10, p.panel_icon)          # скрепка
+    draw_action_button(c, p, 489, 957)
+
+
+def draw_action_button(c: Ctx, p: Pal, cx, cy):
+    """Кнопка справа в поле ввода: микрофон (chat_messagePanelVoiceBackground) или «отправить» (chat_messagePanelSend)."""
+    col = p.send_col if p.send else p.voice_col
+    col = col[:3] + (255,)
+    ic = (255, 255, 255, 255) if lum(col) < 190 else (25, 25, 25, 255)
+    c.circle(cx, cy, 16, col)
+    if p.send:
+        c.poly([(cx, cy + 7), (cx, cy - 6)], ic, line=True, width=2.2)
+        c.poly([(cx - 6, cy - 0.5), (cx, cy - 6.5), (cx + 6, cy - 0.5)], ic, line=True, width=2.2)
+    else:
+        c.rr(cx - 3.2, cy - 8.5, cx + 3.2, cy + 2.5, 3.2, ic)
+        arc = [(cx + 6.8 * math.cos(math.radians(a)), cy + 0.5 + 6.8 * math.sin(math.radians(a)))
+               for a in range(0, 181, 15)]
+        c.poly(arc, ic, line=True, width=1.8)
+        c.poly([(cx, cy + 7.3), (cx, cy + 10)], ic, line=True, width=1.8)
 
 
 def draw_left_dynamic(c: Ctx, p: Pal, t1, t2, pulse=0.0):
@@ -425,8 +456,9 @@ def cover(im: Image.Image, w, h) -> Image.Image:
 
 
 class Scene:
-    def __init__(self, theme: Theme, shots=None):
+    def __init__(self, theme: Theme, shots=None, avatar=None, send=False):
         self.p = Pal(theme)
+        self.p.avatar, self.p.send = avatar, bool(send)
         self.shots = list(shots or [None, None])[:2]
         while len(self.shots) < 2:
             self.shots.append(None)
@@ -525,8 +557,8 @@ class Scene:
         return im.resize((out, out), Image.LANCZOS)
 
 
-def render_preview(theme: Theme, shots=None) -> Image.Image:
-    return Scene(theme, shots).photo()
+def render_preview(theme: Theme, shots=None, avatar=None, send=False) -> Image.Image:
+    return Scene(theme, shots, avatar, send).photo()
 
 
 def _encode(frames, path, out):
@@ -541,9 +573,10 @@ def _encode(frames, path, out):
         raise RuntimeError("ffmpeg failed")
 
 
-def render_video(theme: Theme, out_path: str, seconds: int = 59, shots=None, out: int = 720):
+def render_video(theme: Theme, out_path: str, seconds: int = 59, shots=None, out: int = 720,
+                 avatar=None, send=False):
     """Интро (телефоны выезжают) один раз, дальше зацикленный участок до `seconds`."""
-    sc = Scene(theme, shots)
+    sc = Scene(theme, shots, avatar, send)
     n_intro = int(round((INTRO_END + 0.15) * FPS))
     intro_len = n_intro / FPS
     with tempfile.TemporaryDirectory() as tmp:
