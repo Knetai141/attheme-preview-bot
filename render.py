@@ -428,7 +428,8 @@ def draw_right(c: Ctx, p: Pal):
 
 # ---------- сцена ----------
 
-FPS = 25
+FPS = 60          # частота итогового видео (плавное интро)
+LOOP_FPS = 30     # зацикленная часть считается в 30 к/с, кадры дублируются до 60
 LOOP_S = 6.0
 INTRO_DELAY_R = 0.08
 INTRO_DUR = 0.9
@@ -455,6 +456,43 @@ def cover(im: Image.Image, w, h) -> Image.Image:
     return im.crop((l, t, l + w, t + h))
 
 
+class VideoShot:
+    """Видео вместо скриншота: кадры заранее режутся ffmpeg в JPEG под размер телефона (мало памяти)."""
+    FPS = 30
+
+    def __init__(self, path: str, max_s: float = 10.0):
+        self.tmp = tempfile.TemporaryDirectory()
+        d = self.tmp.name
+        w, h = LP[2] - LP[0], LP[3] - LP[1]
+        fit = "scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}"
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-t", str(max_s), "-i", path, "-an",
+                        "-vf", f"fps={self.FPS}," + fit.format(w=w, h=h), "-q:v", "3", os.path.join(d, "f%04d.jpg")],
+                       check=True)
+        self.n = len([f for f in os.listdir(d) if f.startswith("f")])
+        if self.n == 0:
+            raise ValueError("no frames")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", path, "-an", "-frames:v", "1",
+                        "-vf", fit.format(w=w * S, h=h * S), os.path.join(d, "first.png")], check=True)
+        self.first = Image.open(os.path.join(d, "first.png")).convert("RGB")
+        self.first.load()
+        self.dur = self.n / self.FPS
+        self._last = (-1, None)
+
+    def frame(self, t: float) -> Image.Image:
+        i = int(t * self.FPS) % self.n
+        if self._last[0] != i:
+            im = Image.open(os.path.join(self.tmp.name, f"f{i + 1:04d}.jpg")).convert("RGB")
+            self._last = (i, im)
+        return self._last[1]
+
+
+def _fit(im: Image.Image, w: int, h: int) -> Image.Image:
+    if im.size == (w, h):
+        return im
+    l, t = max(0, (im.width - w) // 2), max(0, (im.height - h) // 2)
+    return im.crop((l, t, l + w, t + h))
+
+
 class Scene:
     def __init__(self, theme: Theme, shots=None, avatar=None, send=False):
         self.p = Pal(theme)
@@ -462,7 +500,9 @@ class Scene:
         self.shots = list(shots or [None, None])[:2]
         while len(self.shots) < 2:
             self.shots.append(None)
-        self.dynamic = any(s is None for s in self.shots)
+        self.videos = [s for s in self.shots if isinstance(s, VideoShot)]
+        self.dynamic = any(s is None for s in self.shots) or bool(self.videos)
+        self.loop_s = max([v.dur for v in self.videos]) if self.videos else LOOP_S
         self.left0 = self._phone(0)
         self.right0 = self._phone(1)
         self._bg, self._sh, self._mk = {}, {}, {}
@@ -470,6 +510,8 @@ class Scene:
     def _phone(self, i):
         box = LP if i == 0 else RP
         w, h = (box[2] - box[0]) * S, (box[3] - box[1]) * S
+        if isinstance(self.shots[i], VideoShot):
+            return _fit(self.shots[i].first, w, h)
         if self.shots[i] is not None:
             return cover(self.shots[i], w, h)
         ph = _wall_image(self.p, w, h) if i == 0 else Image.new("RGB", (w, h), self.p.window[:3])
@@ -545,15 +587,18 @@ class Scene:
         return L, R
 
     def frame(self, t, out=720):
-        phase = (t % LOOP_S) / LOOP_S
+        phase = (t % self.loop_s) / self.loop_s
         L, R = self.phones(phase)
-        if L.width == self.left0.width and self.dynamic:
-            L = L.resize((L.width // 2, L.height // 2), Image.BILINEAR)
-            R = R.resize((R.width // 2, R.height // 2), Image.BILINEAR)
-        else:
-            L = L.resize((L.width // 2, L.height // 2), Image.BILINEAR)
-            R = R.resize((R.width // 2, R.height // 2), Image.BILINEAR)
-        im = self.compose(1, L, R, intro_off(t, INTRO_DIST, 0.0), intro_off(t, -INTRO_DIST, INTRO_DELAY_R))
+        parts = []
+        for i, im in enumerate((L, R)):
+            sh = self.shots[i]
+            box = LP if i == 0 else RP
+            if isinstance(sh, VideoShot):
+                parts.append(_fit(sh.frame(t), box[2] - box[0], box[3] - box[1]))
+            else:
+                parts.append(im.resize((im.width // 2, im.height // 2), Image.BILINEAR))
+        im = self.compose(1, parts[0], parts[1], intro_off(t, INTRO_DIST, 0.0),
+                          intro_off(t, -INTRO_DIST, INTRO_DELAY_R))
         return im.resize((out, out), Image.LANCZOS)
 
 
@@ -561,13 +606,15 @@ def render_preview(theme: Theme, shots=None, avatar=None, send=False) -> Image.I
     return Scene(theme, shots, avatar, send).photo()
 
 
-def _encode(frames, path, out):
+def _encode(frames, path, out, dup=1):
     pr = subprocess.Popen([
         "ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{out}x{out}",
-        "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "25",
-        "-preset", "veryfast", "-g", str(FPS), "-an", path], stdin=subprocess.PIPE)
+        "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23",
+        "-preset", "veryfast", "-g", str(FPS), "-r", str(FPS), "-an", path], stdin=subprocess.PIPE)
     for fr in frames:
-        pr.stdin.write(fr.tobytes())
+        raw = fr.tobytes()
+        for _ in range(dup):
+            pr.stdin.write(raw)
     pr.stdin.close()
     if pr.wait() != 0:
         raise RuntimeError("ffmpeg failed")
@@ -575,7 +622,7 @@ def _encode(frames, path, out):
 
 def render_video(theme: Theme, out_path: str, seconds: int = 59, shots=None, out: int = 720,
                  avatar=None, send=False):
-    """Интро (телефоны выезжают) один раз, дальше зацикленный участок до `seconds`."""
+    """Интро (телефоны выезжают, 60 к/с) один раз, дальше зацикленный участок до `seconds`."""
     sc = Scene(theme, shots, avatar, send)
     n_intro = int(round((INTRO_END + 0.15) * FPS))
     intro_len = n_intro / FPS
@@ -583,9 +630,10 @@ def render_video(theme: Theme, out_path: str, seconds: int = 59, shots=None, out
         ip, lp = os.path.join(tmp, "intro.mp4"), os.path.join(tmp, "loop.mp4")
         _encode((sc.frame(i / FPS, out) for i in range(n_intro)), ip, out)
         if sc.dynamic:
-            n_loop = int(LOOP_S * FPS)
-            _encode((sc.frame(intro_len + i / FPS, out) for i in range(n_loop)), lp, out)
-            loop_len = n_loop / FPS
+            n_loop = int(round(sc.loop_s * LOOP_FPS))
+            _encode((sc.frame(intro_len + i / LOOP_FPS, out) for i in range(n_loop)), lp, out,
+                    dup=FPS // LOOP_FPS)
+            loop_len = n_loop / LOOP_FPS
         else:
             still = sc.frame(intro_len + 1, out)
             _encode((still for _ in range(FPS)), lp, out)

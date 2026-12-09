@@ -42,7 +42,7 @@ input[type=file]{display:none}
 <body>
 <div class="wrap">
 <h1><b>QQ</b> Theme Editor</h1>
-<canvas id="cv" width="1088" height="1088"></canvas>
+<canvas id="cv" width="720" height="720"></canvas>
 
 <div class="card">
  <div class="row">
@@ -55,8 +55,8 @@ input[type=file]{display:none}
 <div class="card">
  <h2>Кадры</h2>
  <div class="grid2">
-  <button id="bS1">📱 Фото 1 (чат)</button>
-  <button id="bS2">📱 Фото 2 (список)</button>
+  <button id="bS1">📱 Фото/видео 1 (чат)</button>
+  <button id="bS2">📱 Фото/видео 2 (список)</button>
   <button id="bTheme">🎨 Из .attheme</button>
   <button id="bMy" style="display:none">🤖 Моя тема из бота</button>
   <button id="bAv">🧑 Аватарка чата</button>
@@ -69,12 +69,12 @@ input[type=file]{display:none}
    <select id="tail"><option value="4">4 с</option><option value="6" selected>6 с</option><option value="8">8 с</option><option value="10">10 с</option></select>
   </label>
  </div>
- <div class="hint">Фото заполняет рамку целиком (по центру, лишнее обрезается).</div>
+ <div class="hint">Фото или видео заполняет рамку целиком (по центру, лишнее обрезается).</div>
 </div>
 
 <div class="card">
- <h2>Слои (PNG / TGS)</h2>
- <button id="bAdd" style="width:100%">➕ Добавить PNG / TGS / JSON</button>
+ <h2>Слои (PNG / TGS / видео)</h2>
+ <button id="bAdd" style="width:100%">➕ Добавить PNG / TGS / видео</button>
  <div class="chips" id="chips" style="margin-top:8px"></div>
  <div id="props" style="display:none">
   <div class="grid2">
@@ -115,8 +115,8 @@ input[type=file]{display:none}
 </div>
 </div>
 
-<input type="file" id="fav" accept="image/*"><input type="file" id="f1" accept="image/*"><input type="file" id="f2" accept="image/*">
-<input type="file" id="fth" accept=".attheme,*/*"><input type="file" id="fl" accept="image/*,.tgs,.json,.lottie" multiple>
+<input type="file" id="fav" accept="image/*"><input type="file" id="f1" accept="image/*,video/*"><input type="file" id="f2" accept="image/*,video/*">
+<input type="file" id="fth" accept=".attheme,*/*"><input type="file" id="fl" accept="image/*,video/*,.tgs,.json,.lottie" multiple>
 
 <script>
 const $=id=>document.getElementById(id);
@@ -137,20 +137,29 @@ const introEnd=()=>Math.max(INTRO_R+INTRO_D, ...S.layers.map(l=>l.delay+l.dur));
 const total=()=>introEnd()+tail();
 
 function rr(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath()}
-function drawCover(c,img,x,y,w,h){const iw=img.width,ih=img.height,k=Math.max(w/iw,h/ih),sw=w/k,sh=h/k;
+function drawCover(c,img,x,y,w,h){const iw=img.videoWidth||img.width,ih=img.videoHeight||img.height;
+ if(!iw||!ih)return; const k=Math.max(w/iw,h/ih),sw=w/k,sh=h/k;
  c.drawImage(img,(iw-sw)/2,(ih-sh)/2,sw,sh,x,y,w,h)}
+
+// спрайт «корпус + тень» считается один раз на размер — без shadowBlur в каждом кадре
+const SPR={};
+function phoneSprite(k,i){const key=i+'@'+k.toFixed(3); if(SPR[key])return SPR[key];
+ const b=i?RP:LP,w=b[2]-b[0],h=b[3]-b[1],m=70,cv2=document.createElement('canvas');
+ cv2.width=Math.ceil((w+2*m)*k);cv2.height=Math.ceil((h+2*m+10)*k);
+ const c=cv2.getContext('2d');c.scale(k,k);
+ c.shadowColor='rgba(0,0,0,.6)';c.shadowBlur=44*k;c.shadowOffsetY=10*k;c.fillStyle='#262626';rr(c,m,m,w,h,PR);c.fill();
+ return SPR[key]={cv:cv2,m,w:cv2.width/k,h:cv2.height/k}}
 
 function drawPhone(c,k,i,t){
  const b=i?RP:LP, x=b[0],y=b[1],w=b[2]-b[0],h=b[3]-b[1];
  const off=(i?-DIST:DIST)*(1-eob((t-(i?INTRO_R:0))/INTRO_D));
- c.save(); c.translate(0,off);
- c.shadowColor='rgba(0,0,0,.6)'; c.shadowBlur=44*k; c.shadowOffsetY=10*k;
- c.fillStyle='#262626'; rr(c,x,y,w,h,PR); c.fill();
- c.shadowColor='transparent'; rr(c,x,y,w,h,PR); c.clip();
+ const sp=phoneSprite(k,i);
+ c.drawImage(sp.cv,x-sp.m,y-sp.m+off,sp.w,sp.h);
+ c.save(); c.translate(0,off); rr(c,x,y,w,h,PR); c.clip();
  const im=S.shots[i];
- if(im) drawCover(c,im,x,y,w,h);
+ if(im&&(!im.videoWidth||im.readyState>=2)) drawCover(c,im,x,y,w,h);
  else{c.fillStyle='#2b2b2e';c.fillRect(x,y,w,h);c.fillStyle='#777';c.font='600 26px system-ui';c.textAlign='center';
-  c.fillText('Фото '+(i+1),x+w/2,y+h/2);c.font='18px system-ui';c.fillText(i?'список чатов':'чат',x+w/2,y+h/2+28)}
+  c.fillText((im?'Загрузка… ':'Фото ')+(im?'':(i+1)),x+w/2,y+h/2);c.font='18px system-ui';c.fillText(i?'список чатов':'чат',x+w/2,y+h/2+28)}
  c.restore();
 }
 
@@ -184,6 +193,7 @@ function drawLayer(c,l,t){
   l.anim.goToAndStop(Math.min(l.anim.totalFrames-1,tt*l.anim.frameRate),true);c.drawImage(l.cv,x,y,l.bw,l.bh)}
  else if(l.kind==='sprite'){const fi=Math.min(l.frames-1,Math.floor(playTime(l,t)*l.fps)),fw=l.img.width/l.frames;
   c.drawImage(l.img,fi*fw,0,fw,l.img.height,x,y,l.bw,l.bh)}
+ else if(l.kind==='video'){if(l.el.readyState>=2)c.drawImage(l.el,x,y,l.bw,l.bh)}
  else c.drawImage(l.img,x,y,l.bw,l.bh);
 }
 
@@ -208,7 +218,7 @@ function curT(){
  return ((performance.now()-S.t0)/1000)%total();
 }
 function loop(){
- const t=curT(); render(cx,W,t,true);
+ const t=curT(); render(cx,cv.width,t,true);
  if(S.playing) $('tl').value=t/total();
  requestAnimationFrame(loop);
 }
@@ -221,8 +231,17 @@ $('bReplay').onclick=()=>{S.playing=true;S.t0=performance.now();$('bPlay').textC
 // ---- загрузка кадров ----
 const pick=(btn,inp)=>$(btn).onclick=()=>$(inp).click();
 pick('bS1','f1');pick('bS2','f2');pick('bTheme','fth');pick('bAdd','fl');
-$('f1').onchange=async e=>{if(e.target.files[0])S.shots[0]=await createImageBitmap(e.target.files[0]);e.target.value=''};
-$('f2').onchange=async e=>{if(e.target.files[0])S.shots[1]=await createImageBitmap(e.target.files[0]);e.target.value=''};
+const isVideo=f=>(f.type||'').startsWith('video/')||/\.(mp4|webm|mov|m4v|mkv)$/i.test(f.name);
+const VIDS=[]; // все видео-элементы (экраны и слои) — для синхронного запуска записи
+function loadVideo(f){return new Promise((res,rej)=>{const v=document.createElement('video');
+ v.muted=true;v.loop=true;v.playsInline=true;v.setAttribute('playsinline','');v.preload='auto';v.src=URL.createObjectURL(f);
+ v.onloadeddata=()=>{v.play().catch(()=>{});VIDS.push(v);res(v)};v.onerror=()=>rej(new Error('video'));v.load()})}
+async function loadMedia(f){return isVideo(f)?loadVideo(f):createImageBitmap(f)}
+function restartVideos(){VIDS.forEach(v=>{try{v.currentTime=0;v.play().catch(()=>{})}catch(e){}})}
+function dropVideo(m){const i=VIDS.indexOf(m);if(i>=0){VIDS.splice(i,1);try{m.pause()}catch(e){}}}
+for(const [inp,idx] of [['f1',0],['f2',1]])$(inp).onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+ try{say('Загружаю…');const m=await loadMedia(f);if(S.shots[idx])dropVideo(S.shots[idx]);S.shots[idx]=m;say('Готово')}
+ catch(err){console.error(err);say('Не смог открыть файл (формат видео не поддерживается браузером?)')}};
 $('bgc').oninput=e=>S.bg=e.target.value;
 function say(m){$('msg').textContent=m}
 async function loadPhones(res){
@@ -266,6 +285,9 @@ $('fl').onchange=async e=>{
     // хвост кратен длительности стикера
     const k=Math.max(1,Math.round(6/L.tdur)); const best=[...$('tail').options].reduce((a,o)=>Math.abs(o.value-k*L.tdur)<Math.abs(a.value-k*L.tdur)?o:a);
     $('tail').value=best.value;
+   }else if(isVideo(f)){
+    const el=await loadVideo(f); const k=300/Math.max(el.videoWidth,el.videoHeight);
+    Object.assign(L,{kind:'video',el,bw:el.videoWidth*k,bh:el.videoHeight*k,fx:'pop'});
    }else{
     const img=await createImageBitmap(f); const k=300/Math.max(img.width,img.height);
     Object.assign(L,{kind:'img',img,bw:img.width*k,bh:img.height*k});
@@ -279,11 +301,11 @@ function select(l){S.sel=l;chips();const p=$('props');p.style.display=l?'':'none
  $('fx').value=l.fx;$('idle').value=l.idle;$('delay').value=l.delay;$('dur').value=l.dur;$('sc').value=l.s;
  $('rot').value=l.rot;$('op').value=l.op;$('playW').style.display=(l.kind==='tgs'||l.kind==='sprite')?'':'none';$('pmode').value=l.pmode||'loop';$('hold').value=l.hold||3}
 function chips(){const c=$('chips');c.innerHTML='';S.layers.forEach(l=>{const d=document.createElement('div');
- d.className='chip'+(l===S.sel?' on':'');d.textContent=(l.kind==='img'?'🖼 ':'✨ ')+l.name;d.onclick=()=>select(l);c.appendChild(d)})}
+ d.className='chip'+(l===S.sel?' on':'');d.textContent=(l.kind==='img'?'🖼 ':l.kind==='video'?'🎞 ':'✨ ')+l.name;d.onclick=()=>select(l);c.appendChild(d)})}
 const bind=(id,key,num)=>$(id).oninput=e=>{if(!S.sel)return;S.sel[key]=num?+e.target.value:e.target.value};
 bind('fx','fx');bind('idle','idle');bind('delay','delay',1);bind('dur','dur',1);bind('sc','s',1);bind('rot','rot',1);bind('op','op',1);
 bind('pmode','pmode');bind('hold','hold',1);
-$('bDel').onclick=()=>{if(!S.sel)return;S.layers=S.layers.filter(l=>l!==S.sel);select(S.layers[S.layers.length-1]||null)};
+$('bDel').onclick=()=>{if(!S.sel)return;if(S.sel.kind==='video')dropVideo(S.sel.el);S.layers=S.layers.filter(l=>l!==S.sel);select(S.layers[S.layers.length-1]||null)};
 $('bUp').onclick=()=>{const i=S.layers.indexOf(S.sel);if(i<S.layers.length-1){[S.layers[i],S.layers[i+1]]=[S.layers[i+1],S.layers[i]]}};
 $('bDown').onclick=()=>{const i=S.layers.indexOf(S.sel);if(i>0){[S.layers[i],S.layers[i-1]]=[S.layers[i-1],S.layers[i]]}};
 $('bDup').onclick=()=>{const l=S.sel;if(!l||l.kind!=='img'){say('Дублировать можно PNG-слои');return}
@@ -306,6 +328,8 @@ cv.onpointerup=()=>drag=null;
 // ---- экспорт ----
 function bar(v){const b=$('bar');b.style.display=v==null?'none':'block';if(v!=null)b.firstElementChild.style.width=(v*100)+'%'}
 async function record(){
+ if(typeof MediaRecorder==='undefined')throw new Error('Этот браузер не умеет записывать видео');
+ restartVideos();
  const size=720,c=document.createElement('canvas');c.width=c.height=size;const x=c.getContext('2d');
  const T=total(),mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm','video/mp4'].find(m=>MediaRecorder.isTypeSupported(m));
  const rec=new MediaRecorder(c.captureStream(30),{mimeType:mime,videoBitsPerSecond:4e6}),chunks=[];
@@ -325,11 +349,11 @@ async function post(blob,kind,mode){
  return fetch('/api/send',{method:'POST',body:fd,headers:initData?{'X-Init-Data':initData}:{}});
 }
 $('bSend').onclick=async()=>{busy(true);try{say('Записываю…');const b=await record();say('Склеиваю и отправляю…');
- const r=await post(b,'video','send');if(r.ok){say('Готово — ищи в чате с ботом ✅');tg&&setTimeout(()=>tg.close(),900)}else say('Ошибка отправки')}
- catch(e){console.error(e);say('Ошибка записи')}busy(false)};
+ const r=await post(b,'video','send');if(r.ok){say('Готово — ищи в чате с ботом ✅');tg&&setTimeout(()=>tg.close(),900)}else say('Ошибка отправки: '+(await r.text()).slice(0,140))}
+ catch(e){console.error(e);say('Ошибка записи: '+(e.message||e))}busy(false)};
 $('bMp4').onclick=async()=>{busy(true);try{say('Записываю…');const b=await record();say('Склеиваю MP4…');
- const r=await post(b,'video','download');if(r.ok){dl(await r.blob(),'preview.mp4');say('Готово ✅')}else say('Ошибка конвертации')}
- catch(e){console.error(e);say('Ошибка записи')}busy(false)};
+ const r=await post(b,'video','download');if(r.ok){dl(await r.blob(),'preview.mp4');say('Готово ✅')}else say('Ошибка конвертации: '+(await r.text()).slice(0,140))}
+ catch(e){console.error(e);say('Ошибка записи: '+(e.message||e))}busy(false)};
 $('bPng').onclick=()=>{const c=document.createElement('canvas');c.width=c.height=W;render(c.getContext('2d'),W,introEnd()+.05,false);
  c.toBlob(async b=>{if(initData){const r=await post(b,'photo','send');say(r.ok?'PNG отправлен в чат ✅':'Ошибка')}else dl(b,'preview.png')},'image/png')};
 

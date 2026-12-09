@@ -14,7 +14,7 @@ from PIL import Image
 from attheme import Theme
 from fetch_theme import (ThemeFetchError, find_theme_link, start_cloud, stop_cloud, theme_from_slug,
                          theme_from_url)
-from render import render_preview, render_video
+from render import VideoShot, render_preview, render_video
 from stickers import (animated_map, custom_ids, file_bytes, render_static, unicode_emojis,
                       video_to_sprite)
 from web import add_emoji, start_web
@@ -26,6 +26,7 @@ WEBAPP_URL = (os.getenv("WEBAPP_URL") or (f"https://{_dom}" if _dom else "")).rs
 VIDEO_SECONDS = int(os.getenv("VIDEO_SECONDS", "59"))
 MAX_FILE = 5 * 1024 * 1024
 MAX_PHOTO = 15 * 1024 * 1024
+MAX_VIDEO = 20 * 1024 * 1024   # лимит скачивания файлов ботом
 sem = asyncio.Semaphore(int(os.getenv("MAX_PARALLEL", "2")))
 
 dp = Dispatcher()
@@ -104,7 +105,7 @@ async def shots_cmd(m: Message):
         pending[uid] = st = {"theme": default_theme(), "title": "Превью", "shots": [], "waiting": True, "busy": False,
                            "avatar": None, "send": False, "waiting_avatar": False}
     st.update(shots=[], waiting=True, waiting_avatar=False)
-    await m.answer("Пришли 2 скриншота: <b>1 — чат</b>, <b>2 — список чатов</b> (можно альбомом). "
+    await m.answer("Пришли 2 скриншота или видео: <b>1 — чат</b>, <b>2 — список чатов</b> (можно альбомом). "
                    "Они заполнят рамки целиком. Если пришлёшь один — /done, второй останется из темы.",
                    parse_mode="HTML")
 
@@ -115,7 +116,7 @@ async def shots_cb(c: CallbackQuery):
     if not st:
         return await c.answer("Сначала отправь .attheme", show_alert=True)
     st.update(shots=[], waiting=True, waiting_avatar=False)
-    await c.message.answer("Пришли 2 скриншота: <b>1 — чат</b>, <b>2 — список чатов</b> (можно альбомом). "
+    await c.message.answer("Пришли 2 скриншота или видео: <b>1 — чат</b>, <b>2 — список чатов</b> (можно альбомом). "
                            "Если только один — /done.", parse_mode="HTML")
     await c.answer()
 
@@ -243,6 +244,39 @@ async def handle_theme(m: Message, raw: bytes, title: str):
     except Exception:
         logging.exception("render failed")
         await status.edit_text("Не получилось обработать тему 😢")
+
+
+@dp.message(F.video | F.animation | F.video_note | (F.document & F.document.mime_type.startswith("video/")))
+async def on_video(m: Message, bot: Bot):
+    """Видео вместо скриншота: проигрывается внутри рамки телефона."""
+    uid = m.from_user.id
+    st = pending.get(uid)
+    if not st or not st.get("waiting"):
+        return await m.answer("Чтобы вставить видео в рамку — сначала /shots или кнопка «Вставить свои скриншоты».")
+    f = m.video or m.animation or m.video_note or m.document
+    if f.file_size and f.file_size > MAX_VIDEO:
+        return await m.answer("Видео слишком большое (бот скачивает до 20 МБ). Пришли покороче или сожми.")
+    async with st.setdefault("lock", asyncio.Lock()):
+        if len(st["shots"]) >= 2:
+            return
+        status = await m.answer("⏳ Обрабатываю видео…")
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                path = os.path.join(tmp, "in.bin")
+                await bot.download(f.file_id, destination=path)
+                shot = await asyncio.to_thread(VideoShot, path)   # кадры копируются в свой tmp
+        except Exception:
+            logging.exception("video load failed")
+            return await status.edit_text("Не смог открыть видео 😢")
+        await status.delete()
+        st["shots"].append((m.message_id, shot))
+        n = len(st["shots"])
+    if n == 1:
+        await asyncio.sleep(1.2)
+        if len(st["shots"]) < 2 and st["waiting"]:
+            await m.answer("Принял 1/2. Пришли второй (фото или видео) или /done.")
+    if len(st["shots"]) == 2:
+        await finish(m, uid)
 
 
 @dp.message(F.document)
