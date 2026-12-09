@@ -11,7 +11,7 @@ from aiogram.types import (BufferedInputFile, CallbackQuery, FSInputFile, Inline
                            InlineKeyboardMarkup, Message, WebAppInfo)
 from PIL import Image
 
-from attheme import Theme
+from attheme import Theme, default_theme
 from fetch_theme import (ThemeFetchError, find_theme_link, start_cloud, stop_cloud, theme_from_slug,
                          theme_from_url)
 from render import VideoShot, render_preview, render_video
@@ -47,6 +47,7 @@ pending = Pending()
 def kb(st=None):
     send = bool(st and st.get("send"))
     rows = [[InlineKeyboardButton(text="🖼 Вставить свои скриншоты", callback_data="shots")],
+            [InlineKeyboardButton(text="🌄 Обои чата", callback_data="wall")],
             [InlineKeyboardButton(text="🧑 Аватарка чата", callback_data="avatar"),
              InlineKeyboardButton(text="Кнопка: " + ("➤ отправить" if send else "🎤 микрофон"), callback_data="btn")]]
     if WEBAPP_URL:
@@ -54,20 +55,13 @@ def kb(st=None):
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def default_theme(title="Превью"):
-    return Theme(b"windowBackgroundWhite=-14211289\nchat_wallpaper=-14211289\nactionBarDefault=-13421773\n"
-                 b"chat_inBubble=-12303292\nchat_outBubble=-11184811\nactionBarDefaultTitle=-1\n"
-                 b"chat_messageTextIn=-1\nchat_messageTextOut=-1\nchats_name=-1\nchats_message=-6710887\n"
-                 b"chats_date=-8947849\nchats_unreadCounter=-3394765\nchats_actionButtonBackground=-3394765\n", title)
-
-
 async def send_result(m: Message, uid: int, caption: str, with_kb: bool):
     st = pending[uid]
     shots = [im for _, im in st["shots"]] if st["shots"] else None
     shots = (shots + [None, None])[:2] if shots else None
     async with sem:
-        av, snd = st.get("avatar"), st.get("send", False)
-        img = await asyncio.to_thread(render_preview, st["theme"], shots, av, snd)
+        av, snd, wall = st.get("avatar"), st.get("send", False), st.get("wallpaper")
+        img = await asyncio.to_thread(render_preview, st["theme"], shots, av, snd, wall)
         pb = io.BytesIO()
         img.save(pb, "PNG")
         await m.answer_photo(BufferedInputFile(pb.getvalue(), "preview.png"), caption=caption,
@@ -75,7 +69,7 @@ async def send_result(m: Message, uid: int, caption: str, with_kb: bool):
         status = await m.answer("⏳ Рендерю анимацию…")
         with tempfile.TemporaryDirectory() as tmp:
             out = os.path.join(tmp, "preview.mp4")
-            await asyncio.to_thread(render_video, st["theme"], out, VIDEO_SECONDS, shots, 720, av, snd)
+            await asyncio.to_thread(render_video, st["theme"], out, VIDEO_SECONDS, shots, 720, av, snd, wall)
             await m.answer_animation(FSInputFile(out, "preview.mp4"), width=720, height=720,
                                      duration=VIDEO_SECONDS)
         await status.delete()
@@ -103,8 +97,9 @@ async def shots_cmd(m: Message):
     st = pending.get(uid)
     if not st:
         pending[uid] = st = {"theme": default_theme(), "title": "Превью", "shots": [], "waiting": True, "busy": False,
-                           "avatar": None, "send": False, "waiting_avatar": False}
-    st.update(shots=[], waiting=True, waiting_avatar=False)
+                           "avatar": None, "send": False, "waiting_avatar": False,
+                        "wallpaper": None, "waiting_wall": False}
+    st.update(shots=[], waiting=True, waiting_avatar=False, waiting_wall=False)
     await m.answer("Пришли 2 скриншота или видео: <b>1 — чат</b>, <b>2 — список чатов</b> (можно альбомом). "
                    "Они заполнят рамки целиком. Если пришлёшь один — /done, второй останется из темы.",
                    parse_mode="HTML")
@@ -115,7 +110,7 @@ async def shots_cb(c: CallbackQuery):
     st = pending.get(c.from_user.id)
     if not st:
         return await c.answer("Сначала отправь .attheme", show_alert=True)
-    st.update(shots=[], waiting=True, waiting_avatar=False)
+    st.update(shots=[], waiting=True, waiting_avatar=False, waiting_wall=False)
     await c.message.answer("Пришли 2 скриншота или видео: <b>1 — чат</b>, <b>2 — список чатов</b> (можно альбомом). "
                            "Если только один — /done.", parse_mode="HTML")
     await c.answer()
@@ -126,10 +121,29 @@ async def avatar_cb(c: CallbackQuery):
     st = pending.get(c.from_user.id)
     if not st:
         return await c.answer("Сначала отправь .attheme", show_alert=True)
-    st["waiting_avatar"], st["waiting"] = True, False
+    st["waiting_avatar"], st["waiting_wall"], st["waiting"] = True, False, False
     await c.message.answer("Пришли фото для аватарки в шапке чата (квадратом обрежу по центру). "
                            "/noavatar — убрать аватарку.")
     await c.answer()
+
+
+@dp.callback_query(F.data == "wall")
+async def wall_cb(c: CallbackQuery):
+    st = pending.get(c.from_user.id)
+    if not st:
+        return await c.answer("Сначала отправь .attheme", show_alert=True)
+    st["waiting_wall"], st["waiting_avatar"], st["waiting_wall"], st["waiting"] = True, False, False, False
+    await c.message.answer("Пришли картинку для обоев чата (можно файлом, без сжатия). /nowall — вернуть обои темы.")
+    await c.answer()
+
+
+@dp.message(Command("nowall"))
+async def nowall(m: Message):
+    st = pending.get(m.from_user.id)
+    if not st:
+        return await m.answer("Сначала отправь .attheme")
+    st["wallpaper"], st["waiting_wall"] = None, False
+    await rerender(m, m.from_user.id)
 
 
 @dp.message(Command("noavatar"))
@@ -201,6 +215,14 @@ async def load_image(bot: Bot, file_id: str) -> Image.Image:
 async def on_photo(m: Message, bot: Bot):
     uid = m.from_user.id
     st = pending.get(uid)
+    if st and st.get("waiting_wall"):
+        f = m.photo[-1] if m.photo else m.document
+        try:
+            st["wallpaper"] = await load_image(bot, f.file_id)
+        except Exception:
+            return await m.answer("Не смог открыть картинку.")
+        st["waiting_wall"] = False
+        return await rerender(m, uid)
     if st and st.get("waiting_avatar"):
         f = m.photo[-1] if m.photo else m.document
         try:
@@ -238,7 +260,8 @@ async def handle_theme(m: Message, raw: bytes, title: str):
         if len(theme.colors) < 5:
             return await status.edit_text("Не нашёл цветов в файле — это точно .attheme?")
         pending[uid] = {"theme": theme, "title": title, "shots": [], "waiting": False, "busy": False,
-                        "avatar": None, "send": False, "waiting_avatar": False}
+                        "avatar": None, "send": False, "waiting_avatar": False,
+                        "wallpaper": None, "waiting_wall": False}
         await send_result(m, uid, f"🎨 {title}", with_kb=True)
         await status.delete()
     except Exception:

@@ -15,7 +15,7 @@ from urllib.parse import parse_qsl
 from aiohttp import web
 from aiogram.types import BufferedInputFile, FSInputFile
 
-from attheme import Theme
+from attheme import Theme, default_theme
 from render import Scene
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
@@ -88,7 +88,7 @@ async def api_phones(request: web.Request):
     """Две «картинки телефонов» по .attheme (файл или последняя тема пользователя).
     Необязательно: send=1 (кнопка «отправить» вместо микрофона), avatar=<файл> (аватарка в шапке чата)."""
     from PIL import Image
-    theme, send, avatar = None, None, None
+    theme, send, avatar, wall = None, None, None, None
     if request.content_type.startswith("multipart"):
         form = await request.post()
         f = form.get("theme")
@@ -96,6 +96,12 @@ async def api_phones(request: web.Request):
             theme = Theme(f.file.read(), "theme")
         if "send" in form:
             send = str(form.get("send")) == "1"
+        wf = form.get("wallpaper")
+        if wf is not None and hasattr(wf, "file"):
+            try:
+                wall = Image.open(io.BytesIO(wf.file.read())).convert("RGB")
+            except Exception:
+                wall = None
         a = form.get("avatar")
         if a is not None and hasattr(a, "file"):
             try:
@@ -107,15 +113,19 @@ async def api_phones(request: web.Request):
         uid = check_init_data(request.headers.get("X-Init-Data", ""), request.app["token"])
         st = request.app["pending"].get(uid, {}) if uid else {}
         theme = st.get("theme")
-    if theme is None or len(theme.colors) < 5:
+    if theme is None:
+        theme = default_theme()   # без темы — нейтральная тёмная (обои/аватарка/кнопка всё равно можно задать)
+    if len(theme.colors) < 5:
         return web.json_response({"error": "no theme"}, status=400)
     if send is None:
         send = bool(st.get("send", False))
     if avatar is None:
         avatar = st.get("avatar")
+    if wall is None:
+        wall = st.get("wallpaper")
 
     def work():
-        L, R = Scene(theme, None, avatar, send).phone_images()
+        L, R = Scene(theme, None, avatar, send, wall).phone_images()
         return {"left": _png_b64(L), "right": _png_b64(R), "w": L.width, "h": L.height,
                 "w2": R.width, "h2": R.height}
     async with sem:

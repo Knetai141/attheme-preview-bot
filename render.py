@@ -194,6 +194,7 @@ class Pal:
         self.av_text = g("avatar_text")
         self.send_col = g("chat_messagePanelSend", "chat_messagePanelVoiceBackground", "chats_actionButtonBackground")
         self.voice_col = g("chat_messagePanelVoiceBackground", "chat_messagePanelSend", "chats_actionButtonBackground")
+        self.wall_img = None  # свои обои чата (PIL), перекрывают обои темы
         self.avatar = None   # PIL-картинка аватарки в шапке чата
         self.send = False    # False — микрофон, True — кнопка «отправить»
         self.avatars = [g("avatar_backgroundRed"), g("avatar_backgroundOrange"),
@@ -211,6 +212,8 @@ class Pal:
 def _wall_image(p: Pal, box_w, box_h):
     """Фон чата (размер в пикселях S-масштаба)."""
     t = p.t
+    if p.wall_img is not None:
+        return cover(p.wall_img, box_w, box_h)
     if t.wallpaper is not None:
         im = t.wallpaper
         k = max(box_w / im.width, box_h / im.height)
@@ -494,9 +497,9 @@ def _fit(im: Image.Image, w: int, h: int) -> Image.Image:
 
 
 class Scene:
-    def __init__(self, theme: Theme, shots=None, avatar=None, send=False):
+    def __init__(self, theme: Theme, shots=None, avatar=None, send=False, wallpaper=None):
         self.p = Pal(theme)
-        self.p.avatar, self.p.send = avatar, bool(send)
+        self.p.avatar, self.p.send, self.p.wall_img = avatar, bool(send), wallpaper
         self.shots = list(shots or [None, None])[:2]
         while len(self.shots) < 2:
             self.shots.append(None)
@@ -602,8 +605,8 @@ class Scene:
         return im.resize((out, out), Image.LANCZOS)
 
 
-def render_preview(theme: Theme, shots=None, avatar=None, send=False) -> Image.Image:
-    return Scene(theme, shots, avatar, send).photo()
+def render_preview(theme: Theme, shots=None, avatar=None, send=False, wallpaper=None) -> Image.Image:
+    return Scene(theme, shots, avatar, send, wallpaper).photo()
 
 
 def _encode(frames, path, out, dup=1):
@@ -621,9 +624,9 @@ def _encode(frames, path, out, dup=1):
 
 
 def render_video(theme: Theme, out_path: str, seconds: int = 59, shots=None, out: int = 720,
-                 avatar=None, send=False):
+                 avatar=None, send=False, wallpaper=None):
     """Интро (телефоны выезжают, 60 к/с) один раз, дальше зацикленный участок до `seconds`."""
-    sc = Scene(theme, shots, avatar, send)
+    sc = Scene(theme, shots, avatar, send, wallpaper)
     n_intro = int(round((INTRO_END + 0.15) * FPS))
     intro_len = n_intro / FPS
     with tempfile.TemporaryDirectory() as tmp:

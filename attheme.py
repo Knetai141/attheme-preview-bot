@@ -114,3 +114,11 @@ class Theme:
     @staticmethod
     def _rgba(v: int):
         return ((v >> 16) & 255, (v >> 8) & 255, v & 255, (v >> 24) & 255)
+
+
+def default_theme(title: str = "Превью") -> "Theme":
+    """Тёмная нейтральная тема — для режима без .attheme."""
+    return Theme(b"windowBackgroundWhite=-14211289\nchat_wallpaper=-14211289\nactionBarDefault=-13421773\n"
+                 b"chat_inBubble=-12303292\nchat_outBubble=-11184811\nactionBarDefaultTitle=-1\n"
+                 b"chat_messageTextIn=-1\nchat_messageTextOut=-1\nchats_name=-1\nchats_message=-6710887\n"
+                 b"chats_date=-8947849\nchats_unreadCounter=-3394765\nchats_actionButtonBackground=-3394765\n", title)
