@@ -12,6 +12,8 @@ from aiogram.types import (BufferedInputFile, CallbackQuery, FSInputFile, Inline
 from PIL import Image
 
 from attheme import Theme
+from fetch_theme import (ThemeFetchError, find_theme_link, start_cloud, stop_cloud, theme_from_slug,
+                         theme_from_url)
 from render import render_preview, render_video
 from stickers import (animated_map, custom_ids, file_bytes, render_static, unicode_emojis,
                       video_to_sprite)
@@ -76,7 +78,7 @@ async def send_result(m: Message, uid: int, caption: str, with_kb: bool):
 
 @dp.message(CommandStart())
 async def start(m: Message):
-    await m.answer("Отправь файл <b>.attheme</b> — пришлю превью (фото) и анимацию "
+    await m.answer("Отправь файл <b>.attheme</b> или ссылку на него — пришлю превью (фото) и анимацию "
                    f"на {VIDEO_SECONDS} сек.\n\n"
                    "• /shots — вставить свои 2 скриншота в рамки (без темы)\n"
                    "• /editor — веб-редактор: PNG / TGS поверх анимации", parse_mode="HTML")
@@ -170,23 +172,12 @@ async def on_photo(m: Message, bot: Bot):
         await finish(m, uid)
 
 
-@dp.message(F.document)
-async def on_doc(m: Message, bot: Bot):
-    doc = m.document
-    name = doc.file_name or "theme.attheme"
-    if not name.lower().endswith(".attheme"):
-        return await m.answer("Нужен файл <b>.attheme</b> или картинка.", parse_mode="HTML")
-    if doc.file_size and doc.file_size > MAX_FILE:
-        return await m.answer("Файл слишком большой (макс. 5 МБ).")
-
-    status = await m.answer("⏳ Делаю превью…")
+async def handle_theme(m: Message, raw: bytes, title: str):
     uid = m.from_user.id
+    status = await m.answer("⏳ Делаю превью…")
     try:
-        buf = io.BytesIO()
-        await bot.download(doc, destination=buf)
-        title = name[:-8].replace("_", " ").strip()
-        theme = Theme(buf.getvalue(), title)
-        if not theme.colors:
+        theme = Theme(raw, title)
+        if len(theme.colors) < 5:
             return await status.edit_text("Не нашёл цветов в файле — это точно .attheme?")
         pending[uid] = {"theme": theme, "title": title, "shots": [], "waiting": False, "busy": False}
         await send_result(m, uid, f"🎨 {title}", with_kb=True)
@@ -195,6 +186,32 @@ async def on_doc(m: Message, bot: Bot):
         logging.exception("render failed")
         await status.edit_text("Не получилось обработать тему 😢")
 
+
+@dp.message(F.document)
+async def on_doc(m: Message, bot: Bot):
+    doc = m.document
+    name = doc.file_name or "theme.attheme"
+    if not name.lower().endswith(".attheme"):
+        return await m.answer("Нужен файл <b>.attheme</b>, ссылка на него или картинка.", parse_mode="HTML")
+    if doc.file_size and doc.file_size > MAX_FILE:
+        return await m.answer("Файл слишком большой (макс. 5 МБ).")
+    buf = io.BytesIO()
+    await bot.download(doc, destination=buf)
+    await handle_theme(m, buf.getvalue(), name[:-8].replace("_", " ").strip())
+
+
+async def handle_link(m: Message, link) -> None:
+    kind, val = link
+    status = await m.answer("🔗 Скачиваю тему…")
+    try:
+        raw, title = await (theme_from_slug(val) if kind == "slug" else theme_from_url(val))
+    except ThemeFetchError as e:
+        return await status.edit_text(str(e))
+    except Exception:
+        logging.exception("link fetch failed")
+        return await status.edit_text("Не получилось скачать тему по ссылке 😢")
+    await status.delete()
+    await handle_theme(m, raw, title)
 
 async def push_sticker(bot: Bot, uid: int, st, name: str = "emoji") -> bool:
     """Скачивает стикер/эмодзи и кладёт в очередь редактора."""
@@ -232,6 +249,9 @@ async def on_sticker(m: Message, bot: Bot):
 
 @dp.message(F.text & ~F.text.startswith("/"))
 async def on_text(m: Message, bot: Bot):
+    link = find_theme_link(m.text)
+    if link:
+        return await handle_link(m, link)
     uid, n, miss = m.from_user.id, 0, []
     try:
         ids = custom_ids(m.entities)
@@ -257,7 +277,7 @@ async def on_text(m: Message, bot: Bot):
         logging.exception("emoji failed")
         return await m.answer("Не получилось обработать эмодзи 😢")
     if not n and not miss:
-        return await m.answer("Отправь файл <b>.attheme</b> или эмодзи — я выведу его на экран редактора.",
+        return await m.answer("Отправь файл <b>.attheme</b>, ссылку на тему или эмодзи — я выведу его на экран редактора.",
                               parse_mode="HTML")
     if miss:
         await m.answer("Нет анимации для: " + " ".join(miss))
@@ -267,11 +287,13 @@ async def on_text(m: Message, bot: Bot):
 async def main():
     bot = Bot(BOT_TOKEN)
     runner = await start_web(bot, BOT_TOKEN, pending)
+    await start_cloud()
     await bot.delete_webhook(drop_pending_updates=True)
     try:
         await dp.start_polling(bot)
     finally:
         await runner.cleanup()
+        await stop_cloud()
 
 
 if __name__ == "__main__":

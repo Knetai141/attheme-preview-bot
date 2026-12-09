@@ -10,6 +10,14 @@ Telegram-бот: присылаешь `.attheme` → получаешь прев
    `RAILWAY_PUBLIC_DOMAIN`, либо задай вручную).
 4. Деплой готов: healthcheck `/healthz`.
 
+## Темы по ссылке
+- Прямая ссылка на файл (`https://.../theme.attheme`, в т.ч. GitHub `blob`/raw) — работает сразу.
+- `t.me/addtheme/<slug>` — нужна user-сессия (Telegram отдаёт облачные темы только пользователям, не ботам):
+  1. На https://my.telegram.org получи `API_ID` и `API_HASH`.
+  2. Локально: `pip install telethon && python gen_session.py` → получишь `TG_SESSION`.
+  3. На Railway добавь переменные `TG_API_ID`, `TG_API_HASH`, `TG_SESSION`.
+  Без них бот отвечает, что ссылки t.me/addtheme не включены. Темы только с настройками цветов (без файла) не поддерживаются.
+
 Переменные: `VIDEO_SECONDS` (59), `MAX_PARALLEL` (2), `WATERMARK` (@QQattheme), `PORT` (задаёт Railway).
 
 Запуск локально: `pip install -r requirements.txt && BOT_TOKEN=... python bot.py` (нужны ffmpeg и шрифт DejaVu).
