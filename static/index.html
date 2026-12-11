@@ -16,7 +16,7 @@ body{background:var(--bg);color:var(--tx);font:14px/1.35 system-ui,-apple-system
 .stage{display:flex;flex-direction:column;gap:8px}
 h1{font-size:16px;margin:4px 0 6px;letter-spacing:.3px;white-space:nowrap}
 h1 b{color:var(--ac)}
-.top{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.top{display:flex;align-items:baseline;justify-content:flex-end;gap:10px;min-height:0}
 .top .hint{display:none}
 .cvwrap{position:relative;display:flex;justify-content:center;align-items:center;min-height:0}
 canvas{width:100%;height:auto;display:block;border-radius:14px;background:#202020;touch-action:none;cursor:default}
@@ -43,8 +43,9 @@ label.rg{display:grid;grid-template-columns:78px 1fr;align-items:center;gap:6px}
 input[type=range]{width:100%;accent-color:var(--ac);margin:0}
 input[type=color]{width:100%;height:32px;border:1px solid var(--line);border-radius:9px;background:#2a2a2e;padding:2px}
 .chips{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:7px}
-.chip{padding:5px 9px;border-radius:999px;background:#2a2a2e;border:1px solid var(--line);font-size:12px;flex:0 0 auto;cursor:pointer;
+.chip{display:flex;align-items:center;gap:5px;padding:4px 9px 4px 5px;border-radius:999px;background:#2a2a2e;border:1px solid var(--line);font-size:12px;flex:0 0 auto;cursor:pointer;
  max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip canvas{width:22px;height:22px;border-radius:5px;background:#333;flex:0 0 auto}
 .chip.on{border-color:var(--ac);background:#3a1f1d}
 .hint{color:var(--mut);font-size:11px}
 .bar{height:5px;border-radius:3px;background:#2a2a2e;overflow:hidden;margin-top:7px;display:none}
@@ -74,11 +75,10 @@ kbd{background:#2a2a2e;border:1px solid var(--line);border-radius:5px;padding:0 
 <body>
 <div class="app">
  <main class="stage">
-  <div class="top"><h1><b>QQ</b> Theme Editor</h1>
-   <span class="hint">Перетащи файлы на страницу: на телефон — в рамку, мимо — слоем · <kbd>Пробел</kbd> пауза · <kbd>Del</kbd> удалить · колесо — размер</span></div>
+  <div class="top"><span class="hint">Перетащи файлы на страницу: на телефон — в рамку, мимо — слоем · <kbd>Пробел</kbd> пауза · <kbd>Del</kbd> удалить · колесо — размер</span></div>
   <div class="cvwrap"><canvas id="cv"></canvas></div>
   <div class="transport">
-   <button id="bPlay">⏸</button><button id="bReplay">↻</button>
+   <button id="bPlay">Пауза</button><button id="bReplay">Сначала</button>
    <input id="tl" type="range" min="0" max="1" step="0.001" value="0"><span class="tm" id="tm">0.0 / 0.0 c</span>
   </div>
  </main>
@@ -87,8 +87,8 @@ kbd{background:#2a2a2e;border:1px solid var(--line);border-radius:5px;padding:0 
   <div class="card">
    <h2>Кадры</h2>
    <div class="g3">
-    <button id="bS1">📱 Кадр 1</button><button id="bS2">📱 Кадр 2</button><button id="bTheme">🎨 .attheme</button>
-    <button id="bMy" style="display:none">🤖 Из бота</button><button id="bWall">🌄 Обои чата</button><button id="bAv">🧑 Аватарка</button><button id="bBtn">🎤 Микрофон</button><button id="bWallX" style="display:none">✖ Убрать обои</button>
+    <button id="bS1">Кадр 1</button><button id="bS2">Кадр 2</button><button id="bTheme">.attheme</button>
+    <button id="bMy" style="display:none">Из бота</button><button id="bWall">Обои чата</button><button id="bAv">Аватарка</button><button id="bBtn" style="grid-column:span 2">Кнопка: микрофон</button><button id="bWallX" style="display:none">Убрать обои</button>
    </div>
    <div class="g2" style="margin-top:6px">
     <label>Фон<input type="color" id="bgc" value="#202020"></label>
@@ -99,7 +99,7 @@ kbd{background:#2a2a2e;border:1px solid var(--line);border-radius:5px;padding:0 
   <div class="card">
    <h2>Объекты</h2>
    <div class="chips" id="chips"></div>
-   <button id="bAdd" style="width:100%">➕ Добавить PNG / TGS / видео</button>
+   <button id="bAdd" style="width:100%">Добавить PNG / TGS / видео</button>
   </div>
 
   <div class="card" id="insp">
@@ -108,7 +108,7 @@ kbd{background:#2a2a2e;border:1px solid var(--line);border-radius:5px;padding:0 
 
    <div id="inScreen" style="display:none">
     <label class="rg">Масштаб<input type="range" id="zm" min="1" max="4" step="0.01"></label>
-    <div class="g3" style="margin-top:7px"><button id="bScRep">🔄 Заменить</button><button id="bScReset">↺ Сброс</button><button id="bScDel">🗑 Убрать</button></div>
+    <div class="g3" style="margin-top:7px"><button id="bScRep">Заменить</button><button id="bScReset">Сброс</button><button id="bScDel">Убрать</button></div>
     <div class="hint" style="margin-top:6px">Тяни фото/видео внутри рамки, колесо — масштаб.</div>
    </div>
 
@@ -132,17 +132,24 @@ kbd{background:#2a2a2e;border:1px solid var(--line);border-radius:5px;padding:0 
      <label>Играть, с<input type="number" id="hold" min="0.2" max="10" step="0.1"></label>
     </div>
     <div class="g3" style="margin-top:7px">
-     <button id="bRep">🔄 Заменить файл</button><button id="bFlip">⇋ Отразить</button><button id="bDup">⧉ Копия</button>
-     <button id="bUp">⬆ Выше</button><button id="bDown">⬇ Ниже</button><button id="bDel">🗑 Удалить</button>
+     <button id="bRep">Заменить файл</button><button id="bFlip">Отразить</button><button id="bDup">Копия</button>
+     <button id="bUp">Выше</button><button id="bDown">Ниже</button><button id="bDel">Удалить</button>
     </div>
    </div>
+  </div>
+
+  <div class="card" id="wmCard">
+   <h2>Метка @QQattheme</h2>
+   <div class="hint" id="wmStat">Метка стоит поверх всего и закрыть её нельзя. Убрать: 15 звёзд за один пост или подписка 150 звёзд на 14 дней.</div>
+   <div class="g2" id="wmBtns" style="margin-top:6px;display:none"><button id="bBuyPost">Убрать: 15 звёзд</button><button id="bBuySub">Подписка 150 звёзд</button></div>
+   <button id="bWmUse" style="display:none;width:100%;margin-top:6px"></button>
   </div>
 
   <div class="card">
    <h2>Экспорт</h2>
    <div class="g3">
-    <button class="pri" id="bSend" style="display:none">📤 В чат</button>
-    <button id="bMp4">⬇ MP4 59с</button><button id="bPng">🖼 PNG</button>
+    <button class="pri" id="bSend" style="display:none">В чат</button>
+    <button id="bMp4">MP4 59 с</button><button id="bPng">PNG</button>
    </div>
    <div class="bar" id="bar"><i></i></div>
    <div class="hint" id="msg" style="margin-top:6px">Запись идёт в реальном времени — не сворачивай страницу.</div>
@@ -162,7 +169,7 @@ if(tg){tg.ready();tg.expand();}
 if(initData){$('bSend').style.display='';$('bMy').style.display='';}
 const W=1088, LP=[70,78,525,1010], RP=[563,78,1016,1010], PR=58;
 const INTRO_R=0.08, INTRO_D=0.9, DIST=720;
-const S={seen:new Set(),emoLast:0,shots:[null,null],fit:[{z:1,x:0,y:0},{z:1,x:0,y:0}],bg:'#202020',layers:[],sel:null,selScreen:null,
+const S={seen:new Set(),emoCount:0,wantNowm:false,emoLast:-1,shots:[null,null],fit:[{z:1,x:0,y:0},{z:1,x:0,y:0}],bg:'#202020',layers:[],sel:null,selScreen:null,
  playing:true,t0:performance.now(),pausedT:0,theme:null,avatar:null,wall:null,send:false,dropZone:null,hs:16};
 const cv=$('cv'), cx=cv.getContext('2d');
 cv.width=cv.height=(innerWidth>=900?1000:720);
@@ -176,7 +183,7 @@ const introEnd=()=>Math.max(INTRO_R+INTRO_D, ...S.layers.map(l=>l.delay+l.dur));
 const total=()=>introEnd()+tail();
 const say=m=>$('msg').textContent=m;
 const steadyT=()=>introEnd()+.05;
-function pauseSteady(){if(S.playing){S.playing=false;S.pausedT=steadyT();$('bPlay').textContent='▶'}}
+function pauseSteady(){if(S.playing){S.playing=false;S.pausedT=steadyT();$('bPlay').textContent='Играть'}}
 
 /* ---------- рисование ---------- */
 function rr(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath()}
@@ -237,17 +244,21 @@ function drawLayer(c,l,t){
 const toWorld=(l,lx,ly)=>{const a=l.rot*Math.PI/180,co=Math.cos(a),si=Math.sin(a);return[l.x+lx*co-ly*si,l.y+lx*si+ly*co]};
 function handles(l){const hw=l.bw*l.s/2,hh=l.bh*l.s/2;return{scale:toWorld(l,hw,hh),rot:toWorld(l,0,-hh-46*S.hs/16),top:toWorld(l,0,-hh)}}
 
-function render(c,size,t,ui){
+const lumHex=h=>{const m=/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(h)||[0,'20','20','20'];return .299*parseInt(m[1],16)+.587*parseInt(m[2],16)+.114*parseInt(m[3],16)};
+const wmDark=()=>lumHex(S.bg)>150;
+let ME=null; const nowm=()=>!!(ME&&(ME.sub_active||(S.wantNowm&&ME.credits>0)));
+function render(c,size,t,ui,wm=true){
  const k=size/W; c.setTransform(k,0,0,k,0,0);
  c.fillStyle=S.bg;c.fillRect(0,0,W,W);
  drawPhone(c,k,0,t);drawPhone(c,k,1,t);
- c.font='600 26px system-ui';c.textAlign='left';c.fillStyle='rgba(255,255,255,.85)';c.fillText('@QQattheme',30,1054);
- for(const l of S.layers){
+  for(const l of S.layers){
   const f=fxState(l,t); if(!f) continue;
   c.save();c.globalAlpha=f.a*l.op;
   c.translate(l.x+f.dx,l.y+f.dy);c.rotate(l.rot*Math.PI/180+f.r);c.scale(l.s*f.s*(l.flip?-1:1),l.s*f.s);
   drawLayer(c,l,t);c.restore();
  }
+ if(wm&&!nowm()){c.save();c.font='600 26px system-ui';c.textAlign='left';c.textBaseline='middle';
+  c.fillStyle=wmDark()?'rgba(28,28,28,.9)':'rgba(238,238,238,.9)';c.fillText('@QQattheme',30,1045);c.restore()}
  if(!ui)return;
  c.save();c.lineWidth=3*S.hs/16;c.setLineDash([10,8]);c.strokeStyle='#e8473d';
  if(S.selScreen!=null){const b=S.selScreen?RP:LP;c.save();c.translate(0,phoneOff(S.selScreen,t));rr(c,b[0],b[1],b[2]-b[0],b[3]-b[1],PR);c.stroke();c.restore()}
@@ -267,9 +278,9 @@ function loop(){
  $('tl').value=t/total();$('tm').textContent=t.toFixed(1)+' / '+total().toFixed(1)+' c';
  requestAnimationFrame(loop);
 }
-$('tl').oninput=e=>{S.playing=false;S.pausedT=e.target.value*total();$('bPlay').textContent='▶'};
-$('bPlay').onclick=()=>{if(S.playing)pauseSteady();else{S.playing=true;S.t0=performance.now()-S.pausedT*1000;$('bPlay').textContent='⏸'}};
-$('bReplay').onclick=()=>{S.playing=true;S.t0=performance.now();$('bPlay').textContent='⏸';restartVideos()};
+$('tl').oninput=e=>{S.playing=false;S.pausedT=e.target.value*total();$('bPlay').textContent='Играть'};
+$('bPlay').onclick=()=>{if(S.playing)pauseSteady();else{S.playing=true;S.t0=performance.now()-S.pausedT*1000;$('bPlay').textContent='Пауза'}};
+$('bReplay').onclick=()=>{S.playing=true;S.t0=performance.now();$('bPlay').textContent='Пауза';restartVideos()};
 $('bgc').oninput=e=>S.bg=e.target.value;
 
 /* ---------- загрузка медиа ---------- */
@@ -333,12 +344,27 @@ function refresh(){chips();
  if(L){$('fx').value=L.fx;$('idle').value=L.idle;$('delay').value=L.delay;$('dur').value=L.dur;$('sc').value=L.s;$('rot').value=L.rot;$('op').value=L.op;
   $('playW').style.display=(L.kind==='tgs'||L.kind==='sprite')?'':'none';$('pmode').value=L.pmode||'loop';$('hold').value=L.hold||3;
   $('bDup').disabled=L.kind!=='img'}
- if(sc!=null){$('zm').value=S.fit[sc].z;$('bScRep').textContent=S.shots[sc]?'🔄 Заменить':'📂 Загрузить';$('bScDel').disabled=!S.shots[sc];$('zm').disabled=!S.shots[sc]}
+ if(sc!=null){$('zm').value=S.fit[sc].z;$('bScRep').textContent=S.shots[sc]?'Заменить':'Загрузить';$('bScDel').disabled=!S.shots[sc];$('zm').disabled=!S.shots[sc]}
 }
+function fitInto(x,m,size,cover){const [iw,ih]=mediaSize(m);if(!iw)return;
+ const k=(cover?Math.max:Math.min)(size/iw,size/ih),dw=iw*k,dh=ih*k;x.drawImage(m,(size-dw)/2,(size-dh)/2,dw,dh)}
+function thumbOf(l){ // статичная миниатюра объекта (не эмодзи-значок)
+ if(l._th)return l._th;const c=document.createElement('canvas');c.width=c.height=56;const x=c.getContext('2d');let ok=true;
+ try{
+  if(l.kind==='tgs'){l.anim.goToAndStop(Math.min(l.anim.totalFrames-1,Math.floor(l.anim.totalFrames*.3)),true);x.drawImage(l.cv,0,0,56,56)}
+  else if(l.kind==='sprite'){const fw=l.img.width/l.frames;x.drawImage(l.img,Math.floor(l.frames*.3)*fw,0,fw,l.img.height,0,0,56,56)}
+  else if(l.kind==='video'){if(l.el.readyState>=2)fitInto(x,l.el,56,false);else ok=false}
+  else fitInto(x,l.img,56,false)
+ }catch(e){ok=false}
+ if(ok)l._th=c;return c}
 function chips(){const c=$('chips');c.innerHTML='';
- const add=(txt,on,fn)=>{const d=document.createElement('div');d.className='chip'+(on?' on':'');d.textContent=txt;d.onclick=fn;c.appendChild(d)};
- add('📱 Кадр 1',S.selScreen===0,()=>selectScreen(0));add('📱 Кадр 2',S.selScreen===1,()=>selectScreen(1));
- S.layers.forEach(l=>add((l.kind==='img'?'🖼 ':l.kind==='video'?'🎞 ':'✨ ')+l.name,l===S.sel,()=>select(l)))}
+ const add=(name,src,on,fn)=>{const d=document.createElement('div');d.className='chip'+(on?' on':'');
+  const t=document.createElement('canvas');t.width=t.height=56;if(src){try{t.getContext('2d').drawImage(src,0,0,56,56)}catch(e){}}
+  d.appendChild(t);d.appendChild(document.createTextNode(name));d.onclick=fn;c.appendChild(d)};
+ for(const i of [0,1]){let src=null;const m=S.shots[i];
+  if(m&&(!m.videoWidth||m.readyState>=2)){src=document.createElement('canvas');src.width=src.height=56;fitInto(src.getContext('2d'),m,56,true)}
+  add('Кадр '+(i+1),src,S.selScreen===i,()=>selectScreen(i))}
+ S.layers.forEach(l=>add(l.name,thumbOf(l),l===S.sel,()=>select(l)))}
 const bind=(id,key,num)=>$(id).oninput=e=>{if(!S.sel)return;S.sel[key]=num?+e.target.value:e.target.value};
 bind('fx','fx');bind('idle','idle');bind('delay','delay',1);bind('dur','dur',1);bind('sc','s',1);bind('rot','rot',1);bind('op','op',1);bind('pmode','pmode');bind('hold','hold',1);
 $('zm').oninput=e=>{if(S.selScreen!=null)S.fit[S.selScreen].z=+e.target.value};
@@ -383,7 +409,7 @@ $('fav').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)re
 $('bWall').onclick=()=>$('fwall').click();
 $('fwall').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;S.wall=f;$('bWallX').style.display='';await reloadTheme()};
 $('bWallX').onclick=async()=>{S.wall=null;$('bWallX').style.display='none';await reloadTheme()};
-$('bBtn').onclick=async()=>{S.send=!S.send;$('bBtn').textContent=S.send?'➤ Отправить':'🎤 Микрофон';await reloadTheme()};
+$('bBtn').onclick=async()=>{S.send=!S.send;$('bBtn').textContent=S.send?'Кнопка: отправить':'Кнопка: микрофон';await reloadTheme()};
 
 /* ---------- мышь / касания ---------- */
 let drag=null;
@@ -462,6 +488,36 @@ addEventListener('drop',async e=>{if(!hasFiles(e))return;e.preventDefault();dd=0
   say('Не знаю этот формат: '+f.name)}});
 addEventListener('paste',async e=>{const fs=[...(e.clipboardData?.files||[])];for(const f of fs)if(isMedia(f))await addLayerFromFile(f)});
 
+/* ---------- метка и оплата (Telegram Stars) ---------- */
+function updWm(){
+ const st=$('wmStat'),btns=$('wmBtns'),use=$('bWmUse');
+ if(!initData||!ME){btns.style.display='none';use.style.display='none';
+  st.textContent=initData?'Загружаю данные…':'Метку можно убрать только в версии для Telegram (оплата звёздами).';return}
+ $('bBuyPost').textContent='Убрать: '+ME.wm_stars+' звёзд';$('bBuySub').textContent='Подписка '+ME.sub_stars+' звёзд';
+ if(ME.sub_active){btns.style.display='none';use.style.display='none';
+  st.textContent='Подписка активна до '+new Date(ME.sub_until*1000).toLocaleDateString('ru-RU')+' — метки в экспорте нет.';return}
+ btns.style.display='';
+ if(ME.credits>0){use.style.display='';use.textContent=(S.wantNowm?'Без метки включено':'Убрать метку (оплаченных постов: '+ME.credits+')');
+  st.textContent='Оплаченный пост списывается только после отправки результата — если закроешь страницу, он сохранится.'}
+ else{use.style.display='none';st.textContent='Метка стоит поверх всего и закрыть её нельзя. Убрать: '+ME.wm_stars+' звёзд за один пост или подписка '+ME.sub_stars+' звёзд на '+ME.sub_days+' дней.'}
+}
+async function loadMe(){if(!initData)return updWm();
+ try{const r=await fetch('/api/me',{headers:{'X-Init-Data':initData}});if(r.ok)ME=await r.json()}catch(e){}updWm()}
+$('bWmUse').onclick=()=>{S.wantNowm=!S.wantNowm;updWm()};
+async function buy(kind){
+ try{const r=await fetch('/api/invoice?kind='+kind,{headers:{'X-Init-Data':initData}});const j=await r.json();
+  if(!j.link){say('Не удалось создать счёт');return}
+  const before=ME?[ME.credits,ME.sub_until]:[0,0];
+  tg.openInvoice(j.link,async st=>{
+   if(st!=='paid'){say(st==='cancelled'?'Оплата отменена':'Оплата не прошла');return}
+   say('Оплачено, обновляю…');
+   for(let i=0;i<8;i++){await new Promise(r=>setTimeout(r,1000));await loadMe();
+    if(ME&&(ME.credits!==before[0]||ME.sub_until!==before[1]))break}
+   S.wantNowm=true;updWm();say('Готово: метка в экспорте убрана')})
+ }catch(e){say('Ошибка оплаты')}}
+$('bBuyPost').onclick=()=>buy('post');$('bBuySub').onclick=()=>buy('sub');
+loadMe();
+
 /* ---------- экспорт ---------- */
 function bar(v){const b=$('bar');b.style.display=v==null?'none':'block';if(v!=null)b.firstElementChild.style.width=(v*100)+'%'}
 async function record(){
@@ -472,33 +528,33 @@ async function record(){
  const rec=new MediaRecorder(c.captureStream(30),{mimeType:mime,videoBitsPerSecond:4e6}),chunks=[];
  rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
  const done=new Promise(r=>rec.onstop=r);
- render(x,size,0,false);rec.start(200);const t0=performance.now();
+ render(x,size,0,false,false);rec.start(200);const t0=performance.now();
  await new Promise(res=>{(function step(){const t=(performance.now()-t0)/1000;
-  if(t>=T){res();return}render(x,size,t,false);bar(t/T);requestAnimationFrame(step)})()});
- render(x,size,T-.001,false);await new Promise(r=>setTimeout(r,150));rec.stop();await done;bar(null);
+  if(t>=T){res();return}render(x,size,t,false,false);bar(t/T);requestAnimationFrame(step)})()});
+ render(x,size,T-.001,false,false);await new Promise(r=>setTimeout(r,150));rec.stop();await done;bar(null);
  return new Blob(chunks,{type:mime.split(';')[0]});
 }
 const busy=b=>['bSend','bMp4','bPng'].forEach(i=>$(i).disabled=b);
 function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 async function post(blob,kind,mode){
  const fd=new FormData();fd.append('file',blob,kind==='photo'?'p.png':'rec');fd.append('kind',kind);fd.append('mode',mode);
- fd.append('intro',introEnd());fd.append('total',total());fd.append('seconds',59);
+ fd.append('nowm',nowm()?'1':'0');fd.append('wmc',wmDark()?'dark':'light');fd.append('intro',introEnd());fd.append('total',total());fd.append('seconds',59);
  return fetch('/api/send',{method:'POST',body:fd,headers:initData?{'X-Init-Data':initData}:{}});
 }
 $('bSend').onclick=async()=>{busy(true);try{say('Записываю…');const b=await record();say('Склеиваю и отправляю…');
- const r=await post(b,'video','send');if(r.ok){say('Готово — ищи в чате с ботом ✅');tg&&setTimeout(()=>tg.close(),900)}else say('Ошибка отправки: '+(await r.text()).slice(0,140))}
+ const r=await post(b,'video','send');if(r.ok){say('Готово — ищи в чате с ботом');tg&&setTimeout(()=>tg.close(),900)}else say('Ошибка отправки: '+(await r.text()).slice(0,140))}
  catch(e){console.error(e);say('Ошибка записи: '+(e.message||e))}busy(false)};
 $('bMp4').onclick=async()=>{busy(true);try{say('Записываю…');const b=await record();say('Склеиваю MP4…');
- const r=await post(b,'video','download');if(r.ok){dl(await r.blob(),'preview.mp4');say('Готово ✅')}else say('Ошибка конвертации: '+(await r.text()).slice(0,140))}
+ const r=await post(b,'video','download');if(r.ok){dl(await r.blob(),'preview.mp4');say('Готово')}else say('Ошибка конвертации: '+(await r.text()).slice(0,140))}
  catch(e){console.error(e);say('Ошибка записи: '+(e.message||e))}busy(false)};
-$('bPng').onclick=()=>{const c=document.createElement('canvas');c.width=c.height=W;render(c.getContext('2d'),W,steadyT(),false);
- c.toBlob(async b=>{if(initData){const r=await post(b,'photo','send');say(r.ok?'PNG отправлен в чат ✅':'Ошибка')}else dl(b,'preview.png')},'image/png')};
+$('bPng').onclick=()=>{const c=document.createElement('canvas');c.width=c.height=W;render(c.getContext('2d'),W,steadyT(),false,false);
+ c.toBlob(async b=>{if(initData){const r=await post(b,'photo','send');say(r.ok?'PNG отправлен в чат':'Ошибка')}else dl(b,'preview.png')},'image/png')};
 
 /* ---------- эмодзи из чата бота ---------- */
 async function addEmoji(it){
  if(S.seen.has(it.id))return;S.seen.add(it.id);
  const bytes=Uint8Array.from(atob(it.b64),c=>c.charCodeAt(0)),n=S.layers.length;
- const L={id:++lid,name:it.name||'emoji',x:W/2+((n%5)-2)*70,y:W/2+((n%3)-1)*60,s:1,rot:0,op:1,flip:false,fx:'pop',idle:'none',
+ const L={id:++lid,name:(it.kind==='img'?'Картинка ':'Стикер ')+(++S.emoCount),x:W/2+((n%5)-2)*70,y:W/2+((n%3)-1)*60,s:1,rot:0,op:1,flip:false,fx:'pop',idle:'none',
   delay:Math.min(introEnd()+.2,4),dur:.5,pmode:'hold',hold:3,bw:220,bh:220};
  if(it.kind==='tgs'){Object.assign(L,{kind:'tgs',...mkTgs(await parseTgs(bytes))})}
  else if(it.kind==='sprite'){const img=await createImageBitmap(new Blob([bytes],{type:'image/png'}));
@@ -507,7 +563,7 @@ async function addEmoji(it){
   Object.assign(L,{kind:'img',img,bw:img.width*k,bh:img.height*k})}
  if(L.tdur){const d=L.tdur;L.hold=Math.min(9,+(d*Math.max(1,Math.round(3/d))).toFixed(2))}
  S.layers.push(L);select(L);
- S.playing=true;S.t0=performance.now()-Math.max(0,L.delay-.15)*1000;$('bPlay').textContent='⏸';
+ S.playing=true;S.t0=performance.now()-Math.max(0,L.delay-.15)*1000;$('bPlay').textContent='Пауза';
 }
 async function poll(){try{const r=await fetch('/api/emoji?after='+S.emoLast,{headers:{'X-Init-Data':initData}});
  if(r.ok){const j=await r.json();S.emoLast=j.last;for(const it of j.items)await addEmoji(it)}}catch(e){}}

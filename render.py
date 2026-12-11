@@ -497,8 +497,9 @@ def _fit(im: Image.Image, w: int, h: int) -> Image.Image:
 
 
 class Scene:
-    def __init__(self, theme: Theme, shots=None, avatar=None, send=False, wallpaper=None):
+    def __init__(self, theme: Theme, shots=None, avatar=None, send=False, wallpaper=None, watermark=True):
         self.p = Pal(theme)
+        self.watermark = watermark
         self.p.avatar, self.p.send, self.p.wall_img = avatar, bool(send), wallpaper
         self.shots = list(shots or [None, None])[:2]
         while len(self.shots) < 2:
@@ -508,7 +509,7 @@ class Scene:
         self.loop_s = max([v.dur for v in self.videos]) if self.videos else LOOP_S
         self.left0 = self._phone(0)
         self.right0 = self._phone(1)
-        self._bg, self._sh, self._mk = {}, {}, {}
+        self._bg, self._sh, self._mk, self._wm = {}, {}, {}, {}
 
     def _phone(self, i):
         box = LP if i == 0 else RP
@@ -538,9 +539,7 @@ class Scene:
     def bg(self, sc):
         if sc not in self._bg:
             if 2 not in self._bg:
-                im = Image.new("RGB", (W * S, W * S), self.p.outer[:3])
-                Ctx(im).text_left(30, 1045, 26, WATERMARK, mix(self.p.outer, (255, 255, 255, 255), 0.85))
-                self._bg[2] = im
+                self._bg[2] = Image.new("RGB", (W * S, W * S), self.p.outer[:3])
             self._bg[sc] = self._bg[2] if sc == 2 else self._bg[2].resize((W * sc, W * sc), Image.LANCZOS)
         return self._bg[sc]
 
@@ -570,6 +569,18 @@ class Scene:
             self._mk[k] = im
         return self._mk[k]
 
+    def wm_layer(self, sc):
+        """Метка рисуется ПОСЛЕДНЕЙ — поверх всего, закрыть её нельзя. Цвет зависит от яркости фона."""
+        if sc not in self._wm:
+            f = _font(26 * sc)
+            w, h = int(sc * 320), int(sc * 44)
+            m = Image.new("L", (w, h), 0)
+            ImageDraw.Draw(m).text((0, h // 2), WATERMARK, font=f, fill=255, anchor="lm")
+            m = m.point(lambda v: v * 9 // 10)
+            col = (28, 28, 28) if lum(self.p.outer) > 150 else (238, 238, 238)
+            self._wm[sc] = (m, col)
+        return self._wm[sc]
+
     def compose(self, sc, L, R, offL=0.0, offR=0.0):
         im = self.bg(sc).copy()
         for i, (ph, off) in enumerate(((L, offL), (R, offR))):
@@ -578,6 +589,9 @@ class Scene:
             x, y = box[0] * sc, box[1] * sc + int(off * sc)
             im.paste((0, 0, 0), (x - m, y - m), sh)
             im.paste(ph, (x, y), self.mask(sc, i))
+        if self.watermark:
+            m, col = self.wm_layer(sc)
+            im.paste(col, (30 * sc, 1045 * sc - m.height // 2), m)
         return im
 
     # --- выходы ---
@@ -605,8 +619,8 @@ class Scene:
         return im.resize((out, out), Image.LANCZOS)
 
 
-def render_preview(theme: Theme, shots=None, avatar=None, send=False, wallpaper=None) -> Image.Image:
-    return Scene(theme, shots, avatar, send, wallpaper).photo()
+def render_preview(theme: Theme, shots=None, avatar=None, send=False, wallpaper=None, watermark=True) -> Image.Image:
+    return Scene(theme, shots, avatar, send, wallpaper, watermark).photo()
 
 
 def _encode(frames, path, out, dup=1):
@@ -624,9 +638,9 @@ def _encode(frames, path, out, dup=1):
 
 
 def render_video(theme: Theme, out_path: str, seconds: int = 59, shots=None, out: int = 720,
-                 avatar=None, send=False, wallpaper=None):
+                 avatar=None, send=False, wallpaper=None, watermark=True):
     """Интро (телефоны выезжают, 60 к/с) один раз, дальше зацикленный участок до `seconds`."""
-    sc = Scene(theme, shots, avatar, send, wallpaper)
+    sc = Scene(theme, shots, avatar, send, wallpaper, watermark)
     n_intro = int(round((INTRO_END + 0.15) * FPS))
     intro_len = n_intro / FPS
     with tempfile.TemporaryDirectory() as tmp:

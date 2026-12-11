@@ -20,7 +20,11 @@ URL_RE = re.compile(r"https?://[^\s<>\"']+", re.I)
 
 
 class ThemeFetchError(Exception):
-    """Сообщение можно показывать пользователю."""
+    """key — ключ текста в i18n (показывается пользователю на его языке)."""
+
+    def __init__(self, key: str, **kw):
+        super().__init__(key)
+        self.key, self.kw = key, kw
 
 
 def find_theme_link(text: str):
@@ -56,11 +60,11 @@ async def _check_host(host: str):
     try:
         infos = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except OSError:
-        raise ThemeFetchError("Не могу открыть ссылку (домен не найден).")
+        raise ThemeFetchError("fe_dns")
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
         if not ip.is_global:
-            raise ThemeFetchError("Эта ссылка не подходит.")
+            raise ThemeFetchError("fe_private")
 
 
 async def theme_from_url(url: str):
@@ -71,7 +75,7 @@ async def theme_from_url(url: str):
         for _ in range(4):
             p = urlparse(url)
             if p.scheme not in ("http", "https") or not p.hostname:
-                raise ThemeFetchError("Ссылка выглядит странно.")
+                raise ThemeFetchError("fe_weird")
             await _check_host(p.hostname)
             try:
                 async with s.get(url, allow_redirects=False) as r:
@@ -79,22 +83,22 @@ async def theme_from_url(url: str):
                         url = str(r.url.join(URL(r.headers["Location"])))
                         continue
                     if r.status != 200:
-                        raise ThemeFetchError(f"Сервер ответил {r.status}.")
+                        raise ThemeFetchError("fe_status", s=r.status)
                     if (r.content_length or 0) > MAX_BYTES:
-                        raise ThemeFetchError("Файл слишком большой (макс. 5 МБ).")
+                        raise ThemeFetchError("fe_big")
                     buf = bytearray()
                     async for chunk in r.content.iter_chunked(64 * 1024):
                         buf += chunk
                         if len(buf) > MAX_BYTES:
-                            raise ThemeFetchError("Файл слишком большой (макс. 5 МБ).")
+                            raise ThemeFetchError("fe_big")
                     name = unquote(os.path.basename(urlparse(url).path)) or "theme"
                     title = re.sub(r"\.attheme$", "", name, flags=re.I).replace("_", " ").strip() or "theme"
                     return bytes(buf), title
             except asyncio.TimeoutError:
-                raise ThemeFetchError("Ссылка слишком долго отвечает.")
+                raise ThemeFetchError("fe_timeout")
             except aiohttp.ClientError:
-                raise ThemeFetchError("Не получилось скачать по ссылке.")
-        raise ThemeFetchError("Слишком много перенаправлений.")
+                raise ThemeFetchError("fe_download")
+        raise ThemeFetchError("fe_redirects")
 
 
 # ---------- t.me/addtheme/<slug> через user-сессию (account.getTheme доступен только пользователям) ----------
@@ -134,18 +138,17 @@ def cloud_enabled() -> bool:
 
 async def theme_from_slug(slug: str):
     if _client is None:
-        raise ThemeFetchError("Ссылки t.me/addtheme пока не включены. Пришли сам файл .attheme или прямую ссылку на него.")
+        raise ThemeFetchError("fe_cloud_off")
     from telethon.tl.functions.account import GetThemeRequest
     from telethon.tl.types import InputThemeSlug
     try:
         th = await _client(GetThemeRequest(format="android", theme=InputThemeSlug(slug=slug)))
     except Exception as e:
         if "THEME_SLUG_INVALID" in str(e) or "THEME_INVALID" in str(e):
-            raise ThemeFetchError("Не нашёл такую тему по ссылке.")
+            raise ThemeFetchError("fe_slug_bad")
         logging.exception("getTheme failed")
-        raise ThemeFetchError("Не получилось получить тему из Telegram.")
+        raise ThemeFetchError("fe_cloud_fail")
     if not getattr(th, "document", None):
-        raise ThemeFetchError("У этой темы нет файла .attheme (это тема только с настройками цветов). "
-                              "Пришли файл .attheme.")
+        raise ThemeFetchError("fe_no_file")
     data = await _client.download_media(th.document, file=bytes)
     return data, (th.title or slug)

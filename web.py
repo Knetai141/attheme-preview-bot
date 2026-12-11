@@ -13,35 +13,53 @@ import time
 from urllib.parse import parse_qsl
 
 from aiohttp import web
-from aiogram.types import BufferedInputFile, FSInputFile
+from aiogram.types import BufferedInputFile, FSInputFile, LabeledPrice
 
+import store
 from attheme import Theme, default_theme
-from render import Scene
+from config import SUB_DAYS, SUB_STARS, WM_STARS
+from i18n import guess, tr
+from render import WATERMARK, Scene, _font
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 MAX_BODY = 40 * 1024 * 1024
-EMOJI: dict = {}   # uid -> {"seq": int, "items": [...]}  (последние 8 эмодзи пользователя)
+EMOJI: dict = {}   # uid -> {"seq": int, "ts": float, "items": [...]}  — только для текущего сеанса редактора
+EMOJI_TTL = 1800
+EMOJI_USERS = 500
+
+
+def _prune_emoji():
+    now = time.time()
+    for u in [u for u, st in EMOJI.items() if now - st["ts"] > EMOJI_TTL]:
+        del EMOJI[u]
+    while len(EMOJI) > EMOJI_USERS:
+        EMOJI.pop(next(iter(EMOJI)))
 
 
 def add_emoji(uid: int, name: str, kind: str, data: bytes, **meta) -> int:
-    st = EMOJI.setdefault(uid, {"seq": 0, "items": []})
+    _prune_emoji()
+    st = EMOJI.setdefault(uid, {"seq": 0, "ts": 0.0, "items": []})
     st["seq"] += 1
-    st["items"].append({"id": st["seq"], "name": name, "kind": kind,
+    st["ts"] = time.time()
+    st["items"].append({"id": st["seq"], "name": name, "kind": kind, "ts": st["ts"],
                         "b64": base64.b64encode(data).decode(), **meta})
     del st["items"][:-8]
     return st["seq"]
 
 
 async def api_emoji(request: web.Request):
+    """after<0 → только текущий счётчик (новый сеанс редактора начинает с чистого листа);
+    after>=0 → эмодзи, присланные боту после этого момента."""
     uid = check_init_data(request.headers.get("X-Init-Data", ""), request.app["token"])
     if not uid:
         return web.json_response({"error": "open inside Telegram"}, status=403)
     try:
-        after = int(request.query.get("after", "0"))
+        after = int(request.query.get("after", "-1"))
     except ValueError:
-        after = 0
+        after = -1
     st = EMOJI.get(uid, {"seq": 0, "items": []})
-    return web.json_response({"items": [i for i in st["items"] if i["id"] > after], "last": st["seq"]})
+    items = [] if after < 0 else [i for i in st["items"] if i["id"] > after]
+    return web.json_response({"items": items, "last": st["seq"]})
 
 
 sem = asyncio.Semaphore(int(os.getenv("MAX_PARALLEL", "2")))
@@ -72,6 +90,114 @@ async def run(*cmd):
     _, err = await p.communicate()
     if p.returncode != 0:
         raise RuntimeError(err.decode()[-400:])
+
+
+FONT_BOLD = next((p for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                              "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf") if os.path.exists(p)), "")
+
+
+def burn_png(data: bytes, dark_text: bool) -> bytes:
+    """Метка поверх готового PNG (сервер, а не браузер — так её нельзя убрать правкой страницы)."""
+    from PIL import Image, ImageDraw
+    im = Image.open(io.BytesIO(data)).convert("RGB")
+    k = im.width / 1088
+    ImageDraw.Draw(im).text((30 * k, 1045 * k), WATERMARK, font=_font(26 * k), anchor="lm",
+                            fill=(28, 28, 28) if dark_text else (238, 238, 238))
+    b = io.BytesIO()
+    im.save(b, "PNG")
+    return b.getvalue()
+
+
+def wm_filter(dark_text: bool) -> str:
+    col = "0x1c1c1c@0.9" if dark_text else "white@0.9"
+    return (f"drawtext=fontfile={FONT_BOLD}:text='{WATERMARK}':fontsize=17:fontcolor={col}:x=20:y=691-text_h/2")
+
+
+def _uid(request):
+    return check_init_data(request.headers.get("X-Init-Data", ""), request.app["token"])
+
+
+async def api_me(request: web.Request):
+    uid = _uid(request)
+    if not uid:
+        return web.json_response({"error": "open inside Telegram"}, status=403)
+    u = store.get(uid)
+    return web.json_response({**u, "wm_stars": WM_STARS, "sub_stars": SUB_STARS, "sub_days": SUB_DAYS})
+
+
+async def api_invoice(request: web.Request):
+    """Ссылка на оплату Stars (открывается через Telegram.WebApp.openInvoice)."""
+    uid = _uid(request)
+    if not uid:
+        return web.json_response({"error": "open inside Telegram"}, status=403)
+    kind = request.query.get("kind", "post")
+    lang = store.get(uid)["lang"] or "ru"
+    if kind == "sub":
+        title, desc, amount = tr(lang, "inv_sub_t"), tr(lang, "inv_sub_d"), SUB_STARS
+    else:
+        kind, title, desc, amount = "post", tr(lang, "inv_post_t"), tr(lang, "inv_post_d"), WM_STARS
+    link = await request.app["bot"].create_invoice_link(title=title, description=desc, payload=kind, provider_token="",
+                                                         currency="XTR", prices=[LabeledPrice(label=title, amount=amount)])
+    return web.json_response({"link": link})
+
+
+LEGAL = {
+ "privacy": {
+  "ru": ("Политика конфиденциальности", [
+   "Бот и сайт «QQ Theme Preview» делают превью тем Telegram. Ниже — какие данные мы обрабатываем.",
+   "<b>Какие данные.</b> Telegram ID и язык интерфейса; записи об оплате звёздами (кому и когда выдан платный пост или подписка); "
+   "файлы, которые ты присылаешь для превью: темы .attheme, фото, видео, стикеры, эмодзи.",
+   "<b>Как используем.</b> Только чтобы собрать превью и анимацию и выдать оплаченные возможности. Файлы обрабатываются в памяти и во временных "
+   "папках и не публикуются; эмодзи для редактора хранятся не дольше текущего сеанса (до 30 минут), настройки превью — пока бот не перезапущен.",
+   "<b>Передача третьим лицам.</b> Мы не продаём и не передаём данные. Сообщения и платежи проходят через Telegram, "
+   "бот размещён на хостинге Railway.",
+   "<b>Хранение и удаление.</b> Telegram ID, язык и записи об оплате хранятся, пока работает сервис. Чтобы удалить данные, напиши в поддержку.",
+   "Если политика изменится, новая версия появится на этой странице."]),
+  "en": ("Privacy Policy", [
+   "The “QQ Theme Preview” bot and site make Telegram theme previews. Here is what data we process.",
+   "<b>What data.</b> Your Telegram ID and interface language; Stars payment records (who got a paid post or subscription and when); "
+   "files you send to build a preview: .attheme themes, photos, videos, stickers, emoji.",
+   "<b>How we use it.</b> Only to build the preview and animation and to provide paid features. Files are processed in memory and temporary "
+   "folders and are not published; editor emoji are kept no longer than the current session (up to 30 minutes), preview settings until the bot restarts.",
+   "<b>Third parties.</b> We don’t sell or share data. Messages and payments go through Telegram; the bot is hosted on Railway.",
+   "<b>Storage and deletion.</b> Telegram ID, language and payment records are kept while the service runs. To delete your data, contact support.",
+   "If the policy changes, the new version will appear on this page."])},
+ "terms": {
+  "ru": ("Пользовательское соглашение", [
+   "Пользуясь ботом и сайтом «QQ Theme Preview», ты соглашаешься с этими условиями.",
+   "<b>Сервис.</b> Делаем превью тем Telegram: картинку и анимацию. Сервис предоставляется «как есть», без гарантий бесперебойной работы.",
+   "<b>Твой контент.</b> Ты отвечаешь за файлы, которые загружаешь, и подтверждаешь, что вправе их использовать. "
+   "Запрещён незаконный контент и контент, нарушающий чужие права.",
+   f"<b>Метка и оплата.</b> На превью стоит метка @{{wm}}. Её можно убрать за {WM_STARS} звёзд Telegram на один пост "
+   f"(оплаченный пост сохраняется, пока результат не отправлен) или по подписке за {SUB_STARS} звёзд на {SUB_DAYS} дн. "
+   "Подписка — разовый платёж без автопродления.",
+   "<b>Возвраты.</b> Оплата звёздами проходит через Telegram. Если что-то не сработало, напиши в поддержку — разберёмся и при необходимости вернём звёзды.",
+   "<b>Изменения.</b> Условия и цены могут меняться; актуальная версия — на этой странице. Поддержка — @Luvkryacan."]),
+  "en": ("Terms of Service", [
+   "By using the “QQ Theme Preview” bot and site you agree to these terms.",
+   "<b>Service.</b> We make Telegram theme previews: an image and an animation. The service is provided “as is”, without uptime guarantees.",
+   "<b>Your content.</b> You are responsible for the files you upload and confirm you have the right to use them. "
+   "Illegal content and content that infringes others’ rights is prohibited.",
+   f"<b>Mark and payment.</b> Previews carry the @{{wm}} mark. It can be removed for {WM_STARS} Telegram Stars per post "
+   f"(a paid post is kept until the result is sent) or with a {SUB_STARS}-Star subscription for {SUB_DAYS} days. "
+   "The subscription is a one-time payment with no auto-renewal.",
+   "<b>Refunds.</b> Payments are made in Stars through Telegram. If something didn’t work, contact support and we’ll sort it out and refund the Stars if needed.",
+   "<b>Changes.</b> Terms and prices may change; the current version is on this page. Support: @Luvkryacan."])},
+}
+
+
+async def legal(request: web.Request):
+    kind = request.match_info["kind"]
+    lang = request.query.get("lang", "ru")
+    lang = lang if lang in ("ru", "en") else "ru"
+    title, paras = LEGAL[kind][lang]
+    body = "".join(f"<p>{p.replace('{wm}', WATERMARK.lstrip('@'))}</p>" for p in paras)
+    html = (f"<!doctype html><html lang='{lang}'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+            f"<title>{title}</title><style>body{{margin:0;background:#121212;color:#eee;font:16px/1.55 system-ui,sans-serif}}"
+            f"main{{max-width:720px;margin:0 auto;padding:28px 18px 60px}}h1{{font-size:22px}}a{{color:#e8473d}}"
+            f"p{{color:#d8d8d8}}</style><main><h1>{title}</h1>{body}"
+            f"<p><a href='/privacy?lang={lang}'>{LEGAL['privacy'][lang][0]}</a> · <a href='/terms?lang={lang}'>{LEGAL['terms'][lang][0]}</a></p></main>")
+    return web.Response(text=html, content_type="text/html")
 
 
 async def index(request):
@@ -153,20 +279,37 @@ async def api_send(request: web.Request):
     except ValueError:
         return web.json_response({"error": "bad params"}, status=400)
 
+    # метка: убрать можно только по подписке или оплаченному посту (проверяется здесь, а не в браузере);
+    # кредит списывается ПОСЛЕ успешной отправки/выдачи — если пользователь закрыл страницу, он сохраняется
+    remove, use_credit = False, False
+    if str(form.get("nowm", "0")) == "1" and uid:
+        u = store.get(uid)
+        if u["sub_active"]:
+            remove = True
+        elif u["credits"] > 0:
+            remove, use_credit = True, True
+    dark_text = str(form.get("wmc", "light")) == "dark"
+
     async with sem:
         if kind == "photo":
+            if not remove:
+                data = await asyncio.to_thread(burn_png, data, dark_text)
             if mode == "download":
-                return web.Response(body=data, content_type="image/png")
-            await app["bot"].send_photo(uid, BufferedInputFile(data, "preview.png"))
-            await app["bot"].send_document(uid, BufferedInputFile(data, "preview.png"))
-            return web.json_response({"ok": True})
+                resp = web.Response(body=data, content_type="image/png")
+            else:
+                await app["bot"].send_photo(uid, BufferedInputFile(data, "preview.png"))
+                await app["bot"].send_document(uid, BufferedInputFile(data, "preview.png"))
+                resp = web.json_response({"ok": True})
+            if use_credit:
+                store.consume_credit(uid)
+            return resp
 
         with tempfile.TemporaryDirectory() as tmp:
             src = os.path.join(tmp, "src.bin")
             open(src, "wb").write(data)
             enc = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "25", "-preset", "veryfast",
                    "-g", "30", "-an"]
-            vf = "fps=30,scale=720:720:flags=lanczos,format=yuv420p"
+            vf = "fps=30,scale=720:720:flags=lanczos," + ("" if remove else wm_filter(dark_text) + ",") + "format=yuv420p"
             out = os.path.join(tmp, "out.mp4")
             tail = total - intro
             if seconds <= total + 0.2 or tail < 0.4:
@@ -183,11 +326,14 @@ async def api_send(request: web.Request):
                 await run("ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lst,
                           "-t", str(seconds), "-c", "copy", "-movflags", "+faststart", out)
             if mode == "download":
-                body = open(out, "rb").read()
-                return web.Response(body=body, content_type="video/mp4")
-            await app["bot"].send_animation(uid, FSInputFile(out, "preview.mp4"), width=720, height=720,
-                                            duration=seconds)
-    return web.json_response({"ok": True})
+                resp = web.Response(body=open(out, "rb").read(), content_type="video/mp4")
+            else:
+                await app["bot"].send_animation(uid, FSInputFile(out, "preview.mp4"), width=720, height=720,
+                                                duration=seconds)
+                resp = web.json_response({"ok": True})
+            if use_credit:
+                store.consume_credit(uid)
+            return resp
 
 
 async def start_web(bot, token, pending):
@@ -198,6 +344,9 @@ async def start_web(bot, token, pending):
     app.router.add_post("/api/phones", api_phones)
     app.router.add_post("/api/send", api_send)
     app.router.add_get("/api/emoji", api_emoji)
+    app.router.add_get("/api/me", api_me)
+    app.router.add_get("/api/invoice", api_invoice)
+    app.router.add_get(r"/{kind:privacy|terms}", legal)
     app.router.add_static("/static", STATIC)
     runner = web.AppRunner(app)
     await runner.setup()
