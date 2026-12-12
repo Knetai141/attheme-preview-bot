@@ -69,6 +69,23 @@ def _parse_value(v: str):
     return int(v) & 0xFFFFFFFF
 
 
+# ключи Telegram Desktop (.tdesktop-theme) → ключи Android, которыми пользуется рендер
+TDESKTOP_MAP = {
+    "windowBg": ["windowBackgroundWhite", "chat_wallpaper"], "dialogsBg": ["windowBackgroundWhite"],
+    "titleBg": ["actionBarDefault"], "titleFg": ["actionBarDefaultTitle", "actionBarDefaultIcon"],
+    "windowFg": ["chats_name"], "dialogsNameFg": ["chats_name"], "dialogsTextFg": ["chats_message"],
+    "dialogsDateFg": ["chats_date"], "dialogsUnreadBg": ["chats_unreadCounter"],
+    "dialogsUnreadBgMuted": ["chats_unreadCounterMuted"], "dialogsUnreadFg": ["chats_unreadCounterText"],
+    "msgInBg": ["chat_inBubble"], "msgOutBg": ["chat_outBubble"], "historyTextInFg": ["chat_messageTextIn"],
+    "historyTextOutFg": ["chat_messageTextOut"], "msgInDateFg": ["chat_inTimeText"], "msgOutDateFg": ["chat_outTimeText"],
+    "historyComposeAreaBg": ["chat_messagePanelBackground"], "historyComposeAreaFgService": ["chat_messagePanelHint"],
+    "historyComposeIconFg": ["chat_messagePanelIcons"], "activeButtonBg": ["chats_actionButtonBackground",
+    "chat_messagePanelSend", "chat_messagePanelVoiceBackground", "chat_inFileProgress", "chat_outFileProgress"],
+    "dialogsVerifiedIconBg": ["chats_verifiedBackground"], "menuIconFg": ["actionBarDefaultIcon"],
+    "dialogsOnlineBadgeFg": ["chats_onlineCircle"], "msgFileInBg": ["chat_inAudioSeekbarFill"],
+}
+
+
 class Theme:
     def __init__(self, raw: bytes, name: str = "theme"):
         self.name = name
@@ -97,6 +114,62 @@ class Theme:
                 self.colors[k.strip()] = _parse_value(v)
             except ValueError:
                 pass
+
+    @staticmethod
+    def is_tdesktop(raw: bytes) -> bool:
+        """Тема Telegram Desktop: zip (.tdesktop-theme) или текст вида `ключ: #цвет;`."""
+        if raw[:2] == b"PK":
+            return True
+        head = raw[:4000].decode("utf-8", "ignore")
+        return bool(re.search(r"^\s*[A-Za-z0-9_]+\s*:\s*#?[0-9A-Za-z_]+\s*;", head, re.M)) and "=" not in head[:200]
+
+    @classmethod
+    def from_tdesktop(cls, raw: bytes, name: str = "theme") -> "Theme":
+        """Тема Telegram Desktop: .tdesktop-theme (zip с colors.tdesktop-theme + background) или просто текст цветов."""
+        import zipfile
+        text, wall = raw, None
+        if raw[:2] == b"PK":
+            z = zipfile.ZipFile(io.BytesIO(raw))
+            names = z.namelist()
+            col = next((n for n in names if n.lower().endswith("colors.tdesktop-theme")), None)
+            if col is None:
+                raise ValueError("no colors file")
+            text = z.read(col)
+            for n in names:
+                if re.search(r"(background|tiled)\.(jpe?g|png)$", n, re.I):
+                    try:
+                        wall = Image.open(io.BytesIO(z.read(n))).convert("RGB")
+                    except Exception:
+                        pass
+                    break
+        raw_vals = {}
+        clean = "\n".join(l.split("//")[0] for l in text.decode("utf-8", "ignore").splitlines())
+        for m in re.finditer(r"([A-Za-z0-9_]+)\s*:\s*([^;]+?)\s*;", clean):
+            raw_vals[m.group(1)] = m.group(2).strip()
+
+        def resolve(k, depth=0):
+            v = raw_vals.get(k)
+            if v is None or depth > 12:
+                return None
+            if v.startswith("#"):
+                h = v[1:]
+                if len(h) == 6:
+                    return 0xFF000000 | int(h, 16)
+                if len(h) == 8:
+                    return (int(h[6:], 16) << 24) | int(h[:6], 16)
+                return None
+            return resolve(v, depth + 1)
+
+        t = cls.__new__(cls)
+        t.name, t.colors, t.wallpaper = name, {}, wall
+        for dk, aks in TDESKTOP_MAP.items():
+            v = resolve(dk)
+            if v is not None:
+                for ak in aks:
+                    t.colors[ak] = v
+        if "windowBackgroundWhite" in t.colors and "actionBarDefault" not in t.colors:
+            t.colors["actionBarDefault"] = t.colors["windowBackgroundWhite"]
+        return t
 
     def get(self, key: str, *fallbacks: str):
         """RGBA-кортеж; fallbacks — запасные ключи, потом дефолт."""

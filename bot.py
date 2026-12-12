@@ -21,10 +21,11 @@ from config import (EMOJI_PRIVACY, EMOJI_TERMS, NOWM_WINDOW, SUB_DAYS, SUB_STARS
 from fetch_theme import (ThemeFetchError, find_theme_link, start_cloud, stop_cloud, theme_from_slug,
                          theme_from_url)
 from i18n import LANGS, guess, menu_text, tr
-from render import VideoShot, render_preview, render_video
+from desktop import render_desktop_preview, render_desktop_video
+from render import ANIMS, VideoShot, render_preview, render_video
 from stickers import (animated_map, custom_ids, file_bytes, render_static, unicode_emojis,
                       video_to_sprite)
-from web import add_emoji, start_web
+from web import add_emoji, make_token, start_web
 
 logging.basicConfig(level=logging.INFO)
 BOT_TOKEN = os.environ["BOT_TOKEN"]
@@ -60,7 +61,8 @@ pending = Pending()
 def new_state(theme, title, waiting=False):
     return {"theme": theme, "title": title, "shots": [], "waiting": waiting, "busy": False,
             "avatar": None, "send": False, "waiting_avatar": False, "wallpaper": None, "waiting_wall": False,
-            "nowm_req": False, "nowm_until": 0, "await_pay": False}
+            "nowm_req": False, "nowm_until": 0, "await_pay": False,
+            "mode": "phone", "anim": "classic"}
 
 
 # ---------------- метка / оплата ----------------
@@ -84,14 +86,24 @@ def status_text(lang: str, uid: int) -> str:
     return tr(lang, "st_none")
 
 
-def kb(st, lang, show_wm):
+def pc_url(uid: int) -> str:
+    return f"{WEBAPP_URL}/?t={make_token(uid, BOT_TOKEN)}"
+
+
+def kb(st, lang, show_wm, uid=None):
     send = bool(st and st.get("send"))
-    rows = [[InlineKeyboardButton(text=tr(lang, "btn_shots"), callback_data="shots")],
+    desk = bool(st and st.get("mode") == "desktop")
+    anim = (st or {}).get("anim", "classic")
+    rows = [[InlineKeyboardButton(text=tr(lang, "btn_phone" if desk else "btn_desktop"), callback_data="mode")],
+            [InlineKeyboardButton(text=tr(lang, "btn_shots"), callback_data="shots")],
             [InlineKeyboardButton(text=tr(lang, "btn_wall"), callback_data="wall")],
             [InlineKeyboardButton(text=tr(lang, "btn_avatar"), callback_data="avatar"),
-             InlineKeyboardButton(text=tr(lang, "btn_send" if send else "btn_mic"), callback_data="btn")]]
+             InlineKeyboardButton(text=tr(lang, "btn_send" if send else "btn_mic"), callback_data="btn")],
+            [InlineKeyboardButton(text=tr(lang, "btn_anim", name=tr(lang, "anim_" + anim)), callback_data="anim")]]
     if WEBAPP_URL:
         rows.append([InlineKeyboardButton(text=tr(lang, "btn_editor"), web_app=WebAppInfo(url=WEBAPP_URL))])
+        if uid:
+            rows.append([InlineKeyboardButton(text=tr(lang, "btn_pc"), url=pc_url(uid))])
     if show_wm:
         rows.append([InlineKeyboardButton(text=tr(lang, "btn_wm"), callback_data="wm")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -170,18 +182,30 @@ async def send_result(m: Message, uid: int, caption: str, with_kb: bool):
     shots = [im for _, im in st["shots"]] if st["shots"] else None
     shots = (shots + [None, None])[:2] if shots else None
     off = wm_off(uid, st)
+    desk = st.get("mode") == "desktop"
+    anim = st.get("anim", "classic")
     async with sem:
         av, snd, wall = st.get("avatar"), st.get("send", False), st.get("wallpaper")
-        img = await asyncio.to_thread(render_preview, st["theme"], shots, av, snd, wall, not off)
+        if desk:
+            shot = next((s for s in (shots or []) if isinstance(s, Image.Image)), None)
+            img = await asyncio.to_thread(render_desktop_preview, st["theme"], shot, av, snd, wall, not off, anim)
+        else:
+            img = await asyncio.to_thread(render_preview, st["theme"], shots, av, snd, wall, not off, anim)
         pb = io.BytesIO()
         img.save(pb, "PNG")
         await m.answer_photo(BufferedInputFile(pb.getvalue(), "preview.png"), caption=caption,
-                             reply_markup=kb(st, lang, not off) if with_kb else None)
+                             reply_markup=kb(st, lang, not off, uid) if with_kb else None)
         status = await m.answer(tr(lang, "rendering"))
         with tempfile.TemporaryDirectory() as tmp:
             out = os.path.join(tmp, "preview.mp4")
-            await asyncio.to_thread(render_video, st["theme"], out, VIDEO_SECONDS, shots, 720, av, snd, wall, not off)
-            await m.answer_animation(FSInputFile(out, "preview.mp4"), width=720, height=720, duration=VIDEO_SECONDS)
+            if desk:
+                await asyncio.to_thread(render_desktop_video, st["theme"], out, VIDEO_SECONDS, shot, 960, av, snd,
+                                        wall, not off, anim)
+                await m.answer_animation(FSInputFile(out, "preview.mp4"), width=960, height=632, duration=VIDEO_SECONDS)
+            else:
+                await asyncio.to_thread(render_video, st["theme"], out, VIDEO_SECONDS, shots, 720, av, snd, wall,
+                                        not off, anim)
+                await m.answer_animation(FSInputFile(out, "preview.mp4"), width=720, height=720, duration=VIDEO_SECONDS)
         await status.delete()
     # оплаченный пост списывается только после успешной отправки результата
     u = store.get(uid)
@@ -270,8 +294,9 @@ async def editor(m: Message):
     lang = lg(m.from_user.id, m.from_user)
     if not WEBAPP_URL:
         return await m.answer(tr(lang, "editor_unset"))
-    await m.answer(tr(lang, "editor_open"), reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text=tr(lang, "btn_open_editor"), web_app=WebAppInfo(url=WEBAPP_URL))]]))
+    await m.answer(tr(lang, "editor_open") + "\n" + tr(lang, "pc_text"), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=tr(lang, "btn_open_editor"), web_app=WebAppInfo(url=WEBAPP_URL))],
+        [InlineKeyboardButton(text=tr(lang, "btn_pc"), url=pc_url(m.from_user.id))]]))
 
 
 # ---------------- скриншоты / аватарка / обои ----------------
@@ -296,7 +321,8 @@ async def shots_cb(c: CallbackQuery):
     if not st:
         return await c.answer(tr(lang, "need_theme"), show_alert=True)
     st.update(shots=[], waiting=True, waiting_avatar=False, waiting_wall=False)
-    await c.message.answer(tr(lang, "shots_prompt"), parse_mode="HTML")
+    await c.message.answer(tr(lang, "desktop_shot_prompt" if st.get("mode") == "desktop" else "shots_prompt"),
+                           parse_mode="HTML")
     await c.answer()
 
 
@@ -335,6 +361,36 @@ async def noavatar(m: Message):
     if not st:
         return await m.answer(tr(lg(m.from_user.id, m.from_user), "need_theme"))
     st["avatar"], st["waiting_avatar"] = None, False
+    await rerender(m, m.from_user.id)
+
+
+@dp.callback_query(F.data == "mode")
+async def mode_cb(c: CallbackQuery):
+    lang, st = lg(c.from_user.id, c.from_user), need_state(c)
+    if not st:
+        return await c.answer(tr(lang, "need_theme"), show_alert=True)
+    st["mode"] = "phone" if st.get("mode") == "desktop" else "desktop"
+    st["shots"] = []          # скриншоты у телефонов и десктопа разные
+    await c.answer()
+    await rerender(c.message, c.from_user.id)
+
+
+@dp.callback_query(F.data == "anim")
+async def anim_cb(c: CallbackQuery):
+    lang, st = lg(c.from_user.id, c.from_user), need_state(c)
+    if not st:
+        return await c.answer(tr(lang, "need_theme"), show_alert=True)
+    st["anim"] = ANIMS[(ANIMS.index(st.get("anim", "classic")) + 1) % len(ANIMS)]
+    await c.answer(tr(lang, "anim_" + st["anim"]))
+    await rerender(c.message, c.from_user.id)
+
+
+@dp.message(Command("noshot"))
+async def noshot(m: Message):
+    st = pending.get(m.from_user.id)
+    if not st:
+        return await m.answer(tr(lg(m.from_user.id, m.from_user), "need_theme"))
+    st["shots"], st["waiting"] = [], False
     await rerender(m, m.from_user.id)
 
 
@@ -404,6 +460,8 @@ async def on_photo(m: Message, bot: Bot):
     if len(st["shots"]) >= 2:
         return
     st["shots"].append((m.message_id, im))
+    if st.get("mode") == "desktop":      # у десктопа один скриншот — сразу рисуем
+        return await finish(m, uid)
     if len(st["shots"]) == 1:
         await asyncio.sleep(1.2)   # альбом приходит несколькими сообщениями почти сразу
         if len(st["shots"]) < 2 and st["waiting"]:
@@ -416,6 +474,8 @@ async def on_photo(m: Message, bot: Bot):
 async def on_video(m: Message, bot: Bot):
     uid = m.from_user.id
     lang, st = lg(uid, m.from_user), pending.get(uid)
+    if st and st.get("mode") == "desktop":
+        return await m.answer(tr(lang, "desktop_video"))
     if not st or not st.get("waiting"):
         return await m.answer(tr(lang, "video_hint"))
     f = m.video or m.animation or m.video_note or m.document
@@ -449,11 +509,14 @@ async def handle_theme(m: Message, uid: int, raw: bytes, title: str):
     lang = lg(uid)
     status = await m.answer(tr(lang, "making"))
     try:
-        theme = Theme(raw, title)
+        is_desk_theme = Theme.is_tdesktop(raw)
+        theme = Theme.from_tdesktop(raw, title) if is_desk_theme else Theme(raw, title)
         if len(theme.colors) < 5:
             return await status.edit_text(tr(lang, "no_colors"))
         old = pending.get(uid)
         pending[uid] = new_state(theme, title)
+        if is_desk_theme:       # тема Telegram Desktop — сразу десктопная версия
+            pending[uid]["mode"] = "desktop"
         if old:   # оплаченное «без метки» на 10 минут действует и на соседние правки
             pending[uid]["nowm_until"] = old.get("nowm_until", 0)
         await send_result(m, uid, f"🎨 {title}", with_kb=True)
@@ -468,13 +531,15 @@ async def on_doc(m: Message, bot: Bot):
     lang = lg(m.from_user.id, m.from_user)
     doc = m.document
     name = doc.file_name or "theme.attheme"
-    if not name.lower().endswith(".attheme"):
+    low = name.lower()
+    ext = next((e for e in (".attheme", ".tdesktop-theme", ".tdesktop-palette") if low.endswith(e)), None)
+    if not ext:
         return await m.answer(tr(lang, "not_theme"), parse_mode="HTML")
     if doc.file_size and doc.file_size > MAX_FILE:
         return await m.answer(tr(lang, "too_big_theme"))
     buf = io.BytesIO()
     await bot.download(doc, destination=buf)
-    await handle_theme(m, m.from_user.id, buf.getvalue(), name[:-8].replace("_", " ").strip())
+    await handle_theme(m, m.from_user.id, buf.getvalue(), name[:-len(ext)].replace("_", " ").strip())
 
 
 async def handle_link(m: Message, link) -> None:

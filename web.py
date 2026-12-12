@@ -19,6 +19,7 @@ import store
 from attheme import Theme, default_theme
 from config import SUB_DAYS, SUB_STARS, WM_STARS
 from i18n import guess, tr
+from desktop import DW, DH, DesktopScene, draw_wm
 from render import WATERMARK, Scene, _font
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
@@ -50,7 +51,7 @@ def add_emoji(uid: int, name: str, kind: str, data: bytes, **meta) -> int:
 async def api_emoji(request: web.Request):
     """after<0 → только текущий счётчик (новый сеанс редактора начинает с чистого листа);
     after>=0 → эмодзи, присланные боту после этого момента."""
-    uid = check_init_data(request.headers.get("X-Init-Data", ""), request.app["token"])
+    uid = auth_uid(request)
     if not uid:
         return web.json_response({"error": "open inside Telegram"}, status=403)
     try:
@@ -84,6 +85,37 @@ def check_init_data(init_data: str, token: str, max_age=86400):
         return None
 
 
+def _tok_key(token: str) -> bytes:
+    return hashlib.sha256(("qq-web:" + token).encode()).digest()
+
+
+def make_token(uid: int, token: str, ttl: int = 3 * 86400) -> str:
+    """Подписанная ссылка-вход для браузера ПК (кнопка «Редактор для ПК» в боте)."""
+    msg = f"{uid}:{int(time.time()) + ttl}"
+    sig = hmac.new(_tok_key(token), msg.encode(), hashlib.sha256).hexdigest()[:32]
+    return base64.urlsafe_b64encode(msg.encode()).decode().rstrip("=") + "." + sig
+
+
+def check_token(tok: str, token: str):
+    try:
+        b, sig = tok.split(".")
+        msg = base64.urlsafe_b64decode(b + "=" * (-len(b) % 4)).decode()
+        good = hmac.new(_tok_key(token), msg.encode(), hashlib.sha256).hexdigest()[:32]
+        uid, exp = msg.split(":")
+        if hmac.compare_digest(good, sig) and int(exp) > time.time():
+            return int(uid)
+    except Exception:
+        pass
+    return None
+
+
+def auth_uid(request: web.Request):
+    """Кто пользователь: Telegram WebApp (initData) или ссылка из бота (X-Auth)."""
+    tok = request.app["token"]
+    return (check_init_data(request.headers.get("X-Init-Data", ""), tok)
+            or check_token(request.headers.get("X-Auth", ""), tok))
+
+
 async def run(*cmd):
     p = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.DEVNULL,
                                              stderr=asyncio.subprocess.PIPE)
@@ -96,25 +128,30 @@ FONT_BOLD = next((p for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.
                               "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf") if os.path.exists(p)), "")
 
 
-def burn_png(data: bytes, dark_text: bool) -> bytes:
-    """Метка поверх готового PNG (сервер, а не браузер — так её нельзя убрать правкой страницы)."""
+def wm_overlay(layout: str, width: int, height: int, dark_text: bool):
+    """Прозрачный слой с меткой в размер кадра. Накладывается на сервере, поэтому его нельзя убрать правкой страницы."""
     from PIL import Image, ImageDraw
-    im = Image.open(io.BytesIO(data)).convert("RGB")
-    k = im.width / 1088
-    ImageDraw.Draw(im).text((30 * k, 1045 * k), WATERMARK, font=_font(26 * k), anchor="lm",
-                            fill=(28, 28, 28) if dark_text else (238, 238, 238))
+    im = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    if layout == "desktop":
+        draw_wm(im, width / DW, dark_text)
+    else:
+        k = width / 1088
+        ImageDraw.Draw(im).text((30 * k, 1045 * k), WATERMARK, font=_font(26 * k), anchor="lm",
+                                fill=(28, 28, 28, 230) if dark_text else (238, 238, 238, 230))
+    return im
+
+
+def burn_png(data: bytes, dark_text: bool, layout: str = "phone") -> bytes:
+    from PIL import Image
+    im = Image.open(io.BytesIO(data)).convert("RGBA")
+    im.alpha_composite(wm_overlay(layout, im.width, im.height, dark_text))
     b = io.BytesIO()
-    im.save(b, "PNG")
+    im.convert("RGB").save(b, "PNG")
     return b.getvalue()
 
 
-def wm_filter(dark_text: bool) -> str:
-    col = "0x1c1c1c@0.9" if dark_text else "white@0.9"
-    return (f"drawtext=fontfile={FONT_BOLD}:text='{WATERMARK}':fontsize=17:fontcolor={col}:x=20:y=691-text_h/2")
-
-
 def _uid(request):
-    return check_init_data(request.headers.get("X-Init-Data", ""), request.app["token"])
+    return auth_uid(request)
 
 
 async def api_me(request: web.Request):
@@ -210,50 +247,70 @@ def _png_b64(im):
     return "data:image/png;base64," + base64.b64encode(b.getvalue()).decode()
 
 
-async def api_phones(request: web.Request):
-    """Две «картинки телефонов» по .attheme (файл или последняя тема пользователя).
-    Необязательно: send=1 (кнопка «отправить» вместо микрофона), avatar=<файл> (аватарка в шапке чата)."""
+async def _theme_opts(request: web.Request):
+    """theme, send, avatar, wallpaper из формы; без темы — последняя тема пользователя, иначе нейтральная."""
     from PIL import Image
     theme, send, avatar, wall = None, None, None, None
     if request.content_type.startswith("multipart"):
         form = await request.post()
         f = form.get("theme")
         if f is not None and hasattr(f, "file"):
-            theme = Theme(f.file.read(), "theme")
+            raw = f.file.read()
+            try:
+                theme = Theme.from_tdesktop(raw, "theme") if Theme.is_tdesktop(raw) else Theme(raw, "theme")
+            except Exception:
+                theme = None
         if "send" in form:
             send = str(form.get("send")) == "1"
-        wf = form.get("wallpaper")
-        if wf is not None and hasattr(wf, "file"):
-            try:
-                wall = Image.open(io.BytesIO(wf.file.read())).convert("RGB")
-            except Exception:
-                wall = None
-        a = form.get("avatar")
-        if a is not None and hasattr(a, "file"):
-            try:
-                avatar = Image.open(io.BytesIO(a.file.read())).convert("RGB")
-            except Exception:
-                avatar = None
+        for key in ("wallpaper", "avatar"):
+            fld = form.get(key)
+            if fld is not None and hasattr(fld, "file"):
+                try:
+                    im = Image.open(io.BytesIO(fld.file.read())).convert("RGB")
+                except Exception:
+                    im = None
+                if key == "wallpaper":
+                    wall = im
+                else:
+                    avatar = im
     st = {}
     if theme is None:
-        uid = check_init_data(request.headers.get("X-Init-Data", ""), request.app["token"])
+        uid = auth_uid(request)
         st = request.app["pending"].get(uid, {}) if uid else {}
         theme = st.get("theme")
     if theme is None:
-        theme = default_theme()   # без темы — нейтральная тёмная (обои/аватарка/кнопка всё равно можно задать)
+        theme = default_theme()
     if len(theme.colors) < 5:
+        return None
+    return (theme, bool(st.get("send", False)) if send is None else send,
+            avatar if avatar is not None else st.get("avatar"), wall if wall is not None else st.get("wallpaper"))
+
+
+async def api_phones(request: web.Request):
+    """Две «картинки телефонов» по теме. Необязательно: send=1, avatar=<файл>, wallpaper=<файл>."""
+    o = await _theme_opts(request)
+    if o is None:
         return web.json_response({"error": "no theme"}, status=400)
-    if send is None:
-        send = bool(st.get("send", False))
-    if avatar is None:
-        avatar = st.get("avatar")
-    if wall is None:
-        wall = st.get("wallpaper")
+    theme, send, avatar, wall = o
 
     def work():
         L, R = Scene(theme, None, avatar, send, wall).phone_images()
         return {"left": _png_b64(L), "right": _png_b64(R), "w": L.width, "h": L.height,
                 "w2": R.width, "h2": R.height}
+    async with sem:
+        return web.json_response(await asyncio.to_thread(work))
+
+
+async def api_desktop(request: web.Request):
+    """Окно десктопной версии по теме (PNG окна 2x)."""
+    o = await _theme_opts(request)
+    if o is None:
+        return web.json_response({"error": "no theme"}, status=400)
+    theme, send, avatar, wall = o
+
+    def work():
+        sc = DesktopScene(theme, None, avatar, send, wall, watermark=False)
+        return {"win": _png_b64(sc.win), "w": sc.win.width, "h": sc.win.height}
     async with sem:
         return web.json_response(await asyncio.to_thread(work))
 
@@ -267,7 +324,7 @@ async def api_send(request: web.Request):
         return web.json_response({"error": "no file"}, status=400)
     kind = form.get("kind", "video")
     mode = form.get("mode", "send")  # send | download
-    uid = check_init_data(request.headers.get("X-Init-Data", ""), app["token"])
+    uid = auth_uid(request)
     if mode == "send" and not uid:
         return web.json_response({"error": "open inside Telegram"}, status=403)
     data = f.file.read()
@@ -289,11 +346,18 @@ async def api_send(request: web.Request):
         elif u["credits"] > 0:
             remove, use_credit = True, True
     dark_text = str(form.get("wmc", "light")) == "dark"
+    layout = "desktop" if str(form.get("layout", "phone")) == "desktop" else "phone"
+    try:
+        out_w = max(64, min(int(float(form.get("w", 720))), 2560))
+        out_h = max(64, min(int(float(form.get("h", out_w))), 2560))
+    except ValueError:
+        return web.json_response({"error": "bad size"}, status=400)
+    out_w, out_h = out_w + out_w % 2, out_h + out_h % 2
 
     async with sem:
         if kind == "photo":
             if not remove:
-                data = await asyncio.to_thread(burn_png, data, dark_text)
+                data = await asyncio.to_thread(burn_png, data, dark_text, layout)
             if mode == "download":
                 resp = web.Response(body=data, content_type="image/png")
             else:
@@ -309,17 +373,25 @@ async def api_send(request: web.Request):
             open(src, "wb").write(data)
             enc = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "25", "-preset", "veryfast",
                    "-g", "30", "-an"]
-            vf = "fps=30,scale=720:720:flags=lanczos," + ("" if remove else wm_filter(dark_text) + ",") + "format=yuv420p"
+            wm_path = None
+            if not remove:   # метка — отдельным PNG-слоем поверх кадра (ffmpeg overlay)
+                wm_path = os.path.join(tmp, "wm.png")
+                await asyncio.to_thread(lambda: wm_overlay(layout, out_w, out_h, dark_text).save(wm_path))
+
+            def conv(*pre):
+                """входы + фильтры: scale и (если нужно) overlay метки"""
+                if wm_path:
+                    return ["-i", src, "-loop", "1", "-i", wm_path, *pre, "-filter_complex",
+                            f"[0:v]fps=30,scale={out_w}:{out_h}:flags=lanczos[v];[v][1:v]overlay=0:0:shortest=1,format=yuv420p"]
+                return ["-i", src, *pre, "-vf", f"fps=30,scale={out_w}:{out_h}:flags=lanczos,format=yuv420p"]
             out = os.path.join(tmp, "out.mp4")
             tail = total - intro
             if seconds <= total + 0.2 or tail < 0.4:
-                await run("ffmpeg", "-y", "-v", "error", "-i", src, "-t", str(seconds), "-vf", vf,
-                          *enc, "-movflags", "+faststart", out)
+                await run("ffmpeg", "-y", "-v", "error", *conv("-t", str(seconds)), *enc, "-movflags", "+faststart", out)
             else:
                 head, tl = os.path.join(tmp, "h.mp4"), os.path.join(tmp, "t.mp4")
-                await run("ffmpeg", "-y", "-v", "error", "-i", src, "-t", f"{intro:.3f}", "-vf", vf, *enc, head)
-                await run("ffmpeg", "-y", "-v", "error", "-i", src, "-ss", f"{intro:.3f}", "-t", f"{tail:.3f}",
-                          "-vf", vf, *enc, tl)
+                await run("ffmpeg", "-y", "-v", "error", *conv("-t", f"{intro:.3f}"), *enc, head)
+                await run("ffmpeg", "-y", "-v", "error", *conv("-ss", f"{intro:.3f}", "-t", f"{tail:.3f}"), *enc, tl)
                 k = int(math.ceil((seconds - intro) / tail)) + 1
                 lst = os.path.join(tmp, "l.txt")
                 open(lst, "w").write(f"file '{head}'\n" + f"file '{tl}'\n" * k)
@@ -328,7 +400,7 @@ async def api_send(request: web.Request):
             if mode == "download":
                 resp = web.Response(body=open(out, "rb").read(), content_type="video/mp4")
             else:
-                await app["bot"].send_animation(uid, FSInputFile(out, "preview.mp4"), width=720, height=720,
+                await app["bot"].send_animation(uid, FSInputFile(out, "preview.mp4"), width=out_w, height=out_h,
                                                 duration=seconds)
                 resp = web.json_response({"ok": True})
             if use_credit:
@@ -342,6 +414,7 @@ async def start_web(bot, token, pending):
     app.router.add_get("/", index)
     app.router.add_get("/healthz", lambda r: web.Response(text="ok"))
     app.router.add_post("/api/phones", api_phones)
+    app.router.add_post("/api/desktop", api_desktop)
     app.router.add_post("/api/send", api_send)
     app.router.add_get("/api/emoji", api_emoji)
     app.router.add_get("/api/me", api_me)

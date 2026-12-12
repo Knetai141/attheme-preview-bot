@@ -450,6 +450,18 @@ def intro_off(t, start, delay):
     return start * (1 - ease_out_back(x))
 
 
+ANIMS = ("classic", "side", "top")
+
+
+def phone_offsets(anim, t):
+    """Смещения (dx, dy) двух телефонов на интро: classic — как было, side — сбоку, top — сверху."""
+    if anim == "side":
+        return (intro_off(t, -INTRO_DIST, 0.0), 0.0), (intro_off(t, INTRO_DIST, INTRO_DELAY_R), 0.0)
+    if anim == "top":
+        return (0.0, intro_off(t, -INTRO_DIST, 0.0)), (0.0, intro_off(t, -INTRO_DIST, 0.14))
+    return (0.0, intro_off(t, INTRO_DIST, 0.0)), (0.0, intro_off(t, -INTRO_DIST, INTRO_DELAY_R))
+
+
 def cover(im: Image.Image, w, h) -> Image.Image:
     im = im.convert("RGB")
     k = max(w / im.width, h / im.height)
@@ -497,9 +509,11 @@ def _fit(im: Image.Image, w: int, h: int) -> Image.Image:
 
 
 class Scene:
-    def __init__(self, theme: Theme, shots=None, avatar=None, send=False, wallpaper=None, watermark=True):
+    def __init__(self, theme: Theme, shots=None, avatar=None, send=False, wallpaper=None, watermark=True,
+                 anim="classic"):
         self.p = Pal(theme)
         self.watermark = watermark
+        self.anim = anim if anim in ANIMS else "classic"
         self.p.avatar, self.p.send, self.p.wall_img = avatar, bool(send), wallpaper
         self.shots = list(shots or [None, None])[:2]
         while len(self.shots) < 2:
@@ -581,12 +595,12 @@ class Scene:
             self._wm[sc] = (m, col)
         return self._wm[sc]
 
-    def compose(self, sc, L, R, offL=0.0, offR=0.0):
+    def compose(self, sc, L, R, offL=(0.0, 0.0), offR=(0.0, 0.0)):
         im = self.bg(sc).copy()
         for i, (ph, off) in enumerate(((L, offL), (R, offR))):
             box = LP if i == 0 else RP
             sh, m = self.shadow(sc, i)
-            x, y = box[0] * sc, box[1] * sc + int(off * sc)
+            x, y = box[0] * sc + int(off[0] * sc), box[1] * sc + int(off[1] * sc)
             im.paste((0, 0, 0), (x - m, y - m), sh)
             im.paste(ph, (x, y), self.mask(sc, i))
         if self.watermark:
@@ -614,18 +628,19 @@ class Scene:
                 parts.append(_fit(sh.frame(t), box[2] - box[0], box[3] - box[1]))
             else:
                 parts.append(im.resize((im.width // 2, im.height // 2), Image.BILINEAR))
-        im = self.compose(1, parts[0], parts[1], intro_off(t, INTRO_DIST, 0.0),
-                          intro_off(t, -INTRO_DIST, INTRO_DELAY_R))
+        offL, offR = phone_offsets(self.anim, t)
+        im = self.compose(1, parts[0], parts[1], offL, offR)
         return im.resize((out, out), Image.LANCZOS)
 
 
-def render_preview(theme: Theme, shots=None, avatar=None, send=False, wallpaper=None, watermark=True) -> Image.Image:
-    return Scene(theme, shots, avatar, send, wallpaper, watermark).photo()
+def render_preview(theme: Theme, shots=None, avatar=None, send=False, wallpaper=None, watermark=True,
+                   anim="classic") -> Image.Image:
+    return Scene(theme, shots, avatar, send, wallpaper, watermark, anim).photo()
 
 
-def _encode(frames, path, out, dup=1):
+def _encode(frames, path, out, dup=1, h=None):
     pr = subprocess.Popen([
-        "ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{out}x{out}",
+        "ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{out}x{h or out}",
         "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23",
         "-preset", "veryfast", "-g", str(FPS), "-r", str(FPS), "-an", path], stdin=subprocess.PIPE)
     for fr in frames:
@@ -638,9 +653,9 @@ def _encode(frames, path, out, dup=1):
 
 
 def render_video(theme: Theme, out_path: str, seconds: int = 59, shots=None, out: int = 720,
-                 avatar=None, send=False, wallpaper=None, watermark=True):
+                 avatar=None, send=False, wallpaper=None, watermark=True, anim="classic"):
     """Интро (телефоны выезжают, 60 к/с) один раз, дальше зацикленный участок до `seconds`."""
-    sc = Scene(theme, shots, avatar, send, wallpaper, watermark)
+    sc = Scene(theme, shots, avatar, send, wallpaper, watermark, anim)
     n_intro = int(round((INTRO_END + 0.15) * FPS))
     intro_len = n_intro / FPS
     with tempfile.TemporaryDirectory() as tmp:

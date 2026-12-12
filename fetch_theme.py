@@ -37,9 +37,9 @@ def find_theme_link(text: str):
     for u in URL_RE.findall(text):
         u = u.rstrip(".,;:)!?»")
         path = urlparse(u).path.lower()
-        if path.endswith(".attheme") or "raw.githubusercontent.com" in u or "gist.githubusercontent.com" in u:
+        if path.endswith((".attheme", ".tdesktop-theme", ".tdesktop-palette")) or "raw.githubusercontent.com" in u or "gist.githubusercontent.com" in u:
             return "url", u
-        if "github.com" in u and "/blob/" in path and path.endswith(".attheme"):
+        if "github.com" in u and "/blob/" in path and path.endswith((".attheme", ".tdesktop-theme")):
             return "url", u
     return None
 
@@ -92,7 +92,7 @@ async def theme_from_url(url: str):
                         if len(buf) > MAX_BYTES:
                             raise ThemeFetchError("fe_big")
                     name = unquote(os.path.basename(urlparse(url).path)) or "theme"
-                    title = re.sub(r"\.attheme$", "", name, flags=re.I).replace("_", " ").strip() or "theme"
+                    title = re.sub(r"\.(attheme|tdesktop-theme|tdesktop-palette)$", "", name, flags=re.I).replace("_", " ").strip() or "theme"
                     return bytes(buf), title
             except asyncio.TimeoutError:
                 raise ThemeFetchError("fe_timeout")
