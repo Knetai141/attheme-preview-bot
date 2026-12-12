@@ -16,7 +16,7 @@ body{background:var(--bg);color:var(--tx);font:14px/1.35 system-ui,-apple-system
 .stage{display:flex;flex-direction:column;gap:8px}
 h1{font-size:16px;margin:4px 0 6px;letter-spacing:.3px;white-space:nowrap}
 h1 b{color:var(--ac)}
-.top{display:flex;align-items:baseline;justify-content:flex-end;gap:10px;min-height:0}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:0}
 .top .hint{display:none}
 .cvwrap{position:relative;display:flex;justify-content:center;align-items:center;min-height:0}
 canvas{width:100%;height:auto;display:block;border-radius:14px;background:#202020;touch-action:none;cursor:default}
@@ -47,6 +47,7 @@ input[type=color]{width:100%;height:32px;border:1px solid var(--line);border-rad
  max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip canvas{width:22px;height:22px;border-radius:5px;background:#333;flex:0 0 auto}
 .seg button.on{border-color:var(--ac);background:#3a1f1d}
+.lang{display:flex;gap:4px;flex:0 0 auto}.lang button{padding:3px 10px;font-size:12px}
 .chip.on{border-color:var(--ac);background:#3a1f1d}
 .hint{color:var(--mut);font-size:11px}
 .bar{height:5px;border-radius:3px;background:#2a2a2e;overflow:hidden;margin-top:7px;display:none}
@@ -76,7 +77,7 @@ kbd{background:#2a2a2e;border:1px solid var(--line);border-radius:5px;padding:0 
 <body>
 <div class="app">
  <main class="stage">
-  <div class="top"><span class="hint">Перетащи файлы на страницу: на телефон — в рамку, мимо — слоем · <kbd>Пробел</kbd> пауза · <kbd>Del</kbd> удалить · колесо — размер</span></div>
+  <div class="top"><div class="lang seg"><button id="lRu" class="on">RU</button><button id="lEn">EN</button></div><span class="hint">Перетащи файлы на страницу: на телефон — в рамку, мимо — слоем · <kbd>Пробел</kbd> пауза · <kbd>Del</kbd> удалить · колесо — размер</span></div>
   <div class="cvwrap"><canvas id="cv"></canvas></div>
   <div class="transport">
    <button id="bPlay">Пауза</button><button id="bReplay">Сначала</button>
@@ -168,6 +169,10 @@ kbd{background:#2a2a2e;border:1px solid var(--line);border-radius:5px;padding:0 
 
 <script>
 const $=id=>document.getElementById(id);
+const I18N_EN={"Перетащи файлы на страницу: на телефон — в рамку, мимо — слоем ·": "Drag files onto the page: onto a phone — into the frame, elsewhere — as a layer ·", "Пробел": "Space", "пауза ·": "pause ·", "удалить · колесо — размер": "delete · wheel — size", "Пауза": "Pause", "Играть": "Play", "Сначала": "Restart", "Кадры": "Frames", "Телефон": "Phone", "Десктоп": "Desktop", "Кадр 1": "Frame 1", "Кадр 2": "Frame 2", "Из бота": "From bot", "Обои чата": "Chat wallpaper", "Аватарка": "Avatar", "Кнопка: микрофон": "Button: microphone", "Кнопка: отправить": "Button: send", "Убрать обои": "Remove wallpaper", "Фон": "Background", "Анимация появления": "Intro animation", "Стандартная": "Standard", "Сбоку": "From the side", "Сверху": "From the top", "Цикл после появления": "Loop after intro", "4 с": "4 s", "6 с": "6 s", "8 с": "8 s", "10 с": "10 s", "Объекты": "Objects", "Добавить PNG / TGS / видео": "Add PNG / TGS / video", "Свойства": "Properties", "Выбери объект: кликни по нему на картинке или в списке выше.": "Select an object: click it on the canvas or in the list above.", "Масштаб": "Zoom", "Заменить": "Replace", "Сброс": "Reset", "Убрать": "Remove", "Тяни фото/видео внутри рамки, колесо — масштаб.": "Drag the photo/video inside the frame, wheel — zoom.", "Появление": "Intro", "Поп (отскок)": "Pop (bounce)", "Проявление": "Fade in", "Снизу вверх": "Up from below", "Слева": "From left", "Справа": "From right", "Падение": "Drop", "Вращение": "Spin", "Наезд": "Zoom in", "Без анимации": "No animation", "Потом": "Then", "Статично": "Static", "Парение": "Float", "Пульс": "Pulse", "Качание": "Swing", "Задержка, с": "Delay, s", "Длительность, с": "Duration, s", "Размер": "Size", "Поворот": "Rotate", "Прозрачность": "Opacity", "Воспроизведение": "Playback", "Играть и пауза": "Play then pause", "Зациклить": "Loop", "Играть, с": "Play, s", "Заменить файл": "Replace file", "Отразить": "Flip", "Копия": "Duplicate", "Выше": "Up", "Ниже": "Down", "Удалить": "Delete", "Метка @QQattheme": "@QQattheme mark", "Метка стоит поверх всего и закрыть её нельзя. Убрать: 15 звёзд за один пост или подписка 150 звёзд на 14 дней.": "The mark sits on top of everything and cannot be covered. Remove it for 15 stars per post or with a 150-star subscription for 14 days.", "Убрать: 15 звёзд": "Remove: 15 stars", "Подписка 150 звёзд": "Subscription 150 stars", "Экспорт": "Export", "Формат анимации": "Animation format", "MP4 (59 секунд)": "MP4 (59 seconds)", "GIF (один цикл, зациклен)": "GIF (one cycle, loops)", "В чат": "To chat", "Скачать MP4": "Download MP4", "Запись идёт в реальном времени — не сворачивай страницу.": "Recording happens in real time — keep this page open.", "Отпусти файл": "Drop the file", "Загрузка…": "Loading…", "Кадр ": "Frame ", "список чатов": "chat list", "чат": "chat", "Окно десктопа": "Desktop window", "загрузи скриншот или создай из темы": "upload a screenshot or create from a theme", "Загружаю…": "Loading…", "Готово": "Done", "Не смог открыть файл (формат не поддерживается браузером?)": "Couldn't open the file (format not supported by the browser?)", "слой": "layer", "Не смог открыть ": "Couldn't open ", "Файл заменён": "File replaced", "Не смог открыть файл": "Couldn't open the file", "Свойства: ": "Properties: ", "Окно": "Window", "Загрузить": "Upload", "Копировать можно PNG-слои": "Only PNG layers can be duplicated", "Скачать ": "Download ", "Не вышло получить тему": "Couldn't get the theme", "Готово (нейтральная тема — загрузи .attheme для своих цветов)": "Done (neutral theme — upload a .attheme for your colors)", "Тема загружена": "Theme loaded", "Готово (чат на нейтральной теме — загрузи .attheme для своих цветов)": "Done (chat on a neutral theme — upload a .attheme for your colors)", "Рисую…": "Drawing…", "Отпусти: добавлю слоем (.attheme — как тему)": "Drop: add as a layer (.attheme — as a theme)", "Отпусти: поставлю в окно десктопа": "Drop: put into the desktop window", "Отпусти: поставлю в кадр ": "Drop: put into frame ", "Не знаю этот формат: ": "Unknown format: ", "Загружаю данные…": "Loading data…", "Чтобы убрать метку, открой редактор из бота (кнопка «Редактор для ПК» или «Редактор»): оплата звёздами идёт через Telegram.": "To remove the mark, open the editor from the bot (the “PC editor” or “Editor” button): payment in Stars goes through Telegram.", "Убрать: ": "Remove: ", " звёзд": " stars", "Подписка ": "Subscription ", "Подписка активна до ": "Subscription active until ", " — метки в экспорте нет.": " — no mark in the export.", "Без метки включено": "Mark removal is on", "Убрать метку (оплаченных постов: ": "Remove the mark (paid posts: ", "Оплаченный пост списывается только после отправки результата — если закроешь страницу, он сохранится.": "A paid post is used only after the result is delivered — if you close the page, it stays saved.", "Метка стоит поверх всего и закрыть её нельзя. Убрать: ": "The mark sits on top of everything and cannot be covered. Remove it for ", " звёзд за один пост или подписка ": " stars per post or with a subscription for ", " звёзд на ": " stars for ", " дней.": " days.", "Не удалось создать счёт": "Couldn't create the invoice", "Оплати счёт в Telegram — жду оплату…": "Pay the invoice in Telegram — waiting for payment…", "Оплачено: метка в экспорте убрана": "Paid: the mark is removed from the export", "Оплата не найдена — нажми ещё раз после оплаты": "Payment not found — press again after paying", "Оплата отменена": "Payment cancelled", "Оплата не прошла": "Payment failed", "Оплачено, обновляю…": "Paid, refreshing…", "Готово: метка в экспорте убрана": "Done: the mark is removed from the export", "Ошибка оплаты": "Payment error", "Этот браузер не умеет записывать видео": "This browser can't record video", "Записываю…": "Recording…", "Склеиваю и отправляю…": "Assembling and sending…", "Готово — ищи в чате с ботом": "Done — look in the chat with the bot", "Ошибка отправки: ": "Send error: ", "Ошибка записи: ": "Recording error: ", "Собираю GIF…": "Building GIF…", "Склеиваю MP4…": "Assembling MP4…", "Ошибка конвертации: ": "Conversion error: ", "Готовлю PNG…": "Preparing PNG…", "Ошибка: ": "Error: ", "PNG отправлен в чат": "PNG sent to chat", "Ошибка": "Error", "Картинка ": "Image ", "Стикер ": "Sticker "};
+let LANG='ru';
+const REV_EN=Object.fromEntries(Object.entries(I18N_EN).map(([k,v])=>[v,k]));
+const _=s=>LANG==='en'&&I18N_EN[s]!==undefined?I18N_EN[s]:s;
 const tg=window.Telegram&&Telegram.WebApp; const initData=(tg&&tg.initData)||'';
 // ссылка из бота «Редактор для ПК» приходит с ?t=токен — так браузер знает, кто ты (метка, оплата, эмодзи, отправка в чат)
 let AUTH='';try{const q=new URLSearchParams(location.search);if(q.get('t')){sessionStorage.setItem('qqt',q.get('t'));history.replaceState(null,'',location.pathname)}AUTH=sessionStorage.getItem('qqt')||''}catch(e){}
@@ -195,7 +200,7 @@ const introEnd=()=>Math.max(baseIntro(), ...S.layers.map(l=>l.delay+l.dur));
 const total=()=>introEnd()+tail();
 const say=m=>$('msg').textContent=m;
 const steadyT=()=>introEnd()+.05;
-function pauseSteady(){if(S.playing){S.playing=false;S.pausedT=steadyT();$('bPlay').textContent='Играть'}}
+function pauseSteady(){if(S.playing){S.playing=false;S.pausedT=steadyT();$('bPlay').textContent=_('Играть')}}
 
 /* ---------- рисование ---------- */
 function rr(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath()}
@@ -230,7 +235,7 @@ function drawPhone(c,k,i,t){
  const m=S.shots[i];
  if(m&&(!m.videoWidth||m.readyState>=2)) drawScreen(c,i,x,y,w,h);
  else{c.fillStyle='#2b2b2e';c.fillRect(x,y,w,h);c.fillStyle='#777';c.font='600 26px system-ui';c.textAlign='center';
-  c.fillText(m?'Загрузка…':'Кадр '+(i+1),x+w/2,y+h/2);c.font='18px system-ui';c.fillText(i?'список чатов':'чат',x+w/2,y+h/2+28)}
+  c.fillText(m?_('Загрузка…'):_('Кадр ')+(i+1),x+w/2,y+h/2);c.font='18px system-ui';c.fillText(i?_('список чатов'):_('чат'),x+w/2,y+h/2+28)}
  c.restore();
 }
 
@@ -251,8 +256,8 @@ function drawDesktop(c,k,t){
   c.save();c.translate(dx,dy);rrc(c,a,y,b-a,h,dCorners(i));c.clip();
   if(ready)drawScreen(c,0,x,y,w,h);
   else{c.fillStyle='#2b2b2e';c.fillRect(a,y,b-a,h);
-   if(i===1){c.fillStyle='#777';c.font='600 26px system-ui';c.textAlign='center';c.fillText(m?'Загрузка…':'Окно десктопа',(a+b)/2,y+h/2);
-    c.font='18px system-ui';c.fillText('загрузи скриншот или создай из темы',(a+b)/2,y+h/2+28)}}
+   if(i===1){c.fillStyle='#777';c.font='600 26px system-ui';c.textAlign='center';c.fillText(m?_('Загрузка…'):_('Окно десктопа'),(a+b)/2,y+h/2);
+    c.font='18px system-ui';c.fillText(_('загрузи скриншот или создай из темы'),(a+b)/2,y+h/2+28)}}
   c.restore()}
 }
 function drawDeskWm(c){c.save();const dk=wmDark(),col=dk?'rgba(28,28,28,.92)':'rgba(238,238,238,.92)';
@@ -323,12 +328,12 @@ const curT=()=>S.playing?((performance.now()-S.t0)/1000)%total():S.pausedT;
 function loop(){
  const w=cv.getBoundingClientRect().width||1;S.hs=Math.max(12,CW/w*9);
  const t=curT();render(cx,cv.width,t,true);
- $('tl').value=t/total();$('tm').textContent=t.toFixed(1)+' / '+total().toFixed(1)+' c';
+ $('tl').value=t/total();$('tm').textContent=t.toFixed(1)+' / '+total().toFixed(1)+(LANG==='en'?' s':' с');
  requestAnimationFrame(loop);
 }
-$('tl').oninput=e=>{S.playing=false;S.pausedT=e.target.value*total();$('bPlay').textContent='Играть'};
-$('bPlay').onclick=()=>{if(S.playing)pauseSteady();else{S.playing=true;S.t0=performance.now()-S.pausedT*1000;$('bPlay').textContent='Пауза'}};
-$('bReplay').onclick=()=>{S.playing=true;S.t0=performance.now();$('bPlay').textContent='Пауза';restartVideos()};
+$('tl').oninput=e=>{S.playing=false;S.pausedT=e.target.value*total();$('bPlay').textContent=_('Играть')};
+$('bPlay').onclick=()=>{if(S.playing)pauseSteady();else{S.playing=true;S.t0=performance.now()-S.pausedT*1000;$('bPlay').textContent=_('Пауза')}};
+$('bReplay').onclick=()=>{S.playing=true;S.t0=performance.now();$('bPlay').textContent=_('Пауза');restartVideos()};
 $('bgc').oninput=e=>S.bg=e.target.value;
 
 /* ---------- загрузка медиа ---------- */
@@ -353,9 +358,9 @@ function mkTgs(data){const c=document.createElement('canvas');c.width=c.height=5
  return {cv:c,anim,tdur:anim.totalFrames/anim.frameRate}}
 
 async function setScreen(i,f,keepFit){
- try{say('Загружаю…');const m=await loadMedia(f);if(S.shots[i])dropVideo(S.shots[i]);S.shots[i]=m;
-  if(!keepFit)S.fit[i]={z:1,x:0,y:0};selectScreen(i);say('Готово')}
- catch(err){console.error(err);say('Не смог открыть файл (формат не поддерживается браузером?)')}}
+ try{say(_('Загружаю…'));const m=await loadMedia(f);if(S.shots[i])dropVideo(S.shots[i]);S.shots[i]=m;
+  if(!keepFit)S.fit[i]={z:1,x:0,y:0};selectScreen(i);say(_('Готово'))}
+ catch(err){console.error(err);say(_('Не смог открыть файл (формат не поддерживается браузером?)'))}}
 function clearScreen(i){if(S.shots[i])dropVideo(S.shots[i]);S.shots[i]=null;S.fit[i]={z:1,x:0,y:0};refresh()}
 
 async function buildMedia(f){
@@ -367,34 +372,34 @@ async function buildMedia(f){
 let lid=0;
 async function addLayerFromFile(f){
  try{
-  const L={id:++lid,name:f.name.replace(/\.[^.]+$/,'').slice(0,14)||'слой',x:CW/2,y:CH/2,s:1,rot:0,op:1,flip:false,fx:'pop',idle:'float',
+  const L={id:++lid,name:f.name.replace(/\.[^.]+$/,'').slice(0,14)||_('слой'),x:CW/2,y:CH/2,s:1,rot:0,op:1,flip:false,fx:'pop',idle:'float',
    delay:Math.min(introEnd()+S.layers.length*.3,6),dur:.6,pmode:'loop',hold:3};
   Object.assign(L,await buildMedia(f));
   if(L.kind==='tgs'){const k=Math.max(1,Math.round(6/L.tdur));
    const best=[...$('tail').options].reduce((a,o)=>Math.abs(o.value-k*L.tdur)<Math.abs(a.value-k*L.tdur)?o:a);$('tail').value=best.value}
   S.layers.push(L);select(L);
- }catch(err){console.error(err);say('Не смог открыть '+f.name)}}
+ }catch(err){console.error(err);say(_('Не смог открыть ')+f.name)}}
 async function replaceLayerFile(L,f){
  try{const m=await buildMedia(f);if(L.kind==='video')dropVideo(L.el);
   for(const k of ['img','el','anim','cv','frames','fps','tdur'])delete L[k];
   Object.assign(L,m,{name:f.name.replace(/\.[^.]+$/,'').slice(0,14)||L.name});
   if(L.kind==='tgs'||L.kind==='video'||L.kind==='img'){L.pmode=L.pmode||'loop'}
-  select(L);say('Файл заменён')}catch(err){console.error(err);say('Не смог открыть файл')}}
+  select(L);say(_('Файл заменён'))}catch(err){console.error(err);say(_('Не смог открыть файл'))}}
 
 /* ---------- выбор и инспектор ---------- */
 function select(l){S.sel=l;S.selScreen=null;refresh()}
 function selectScreen(i){S.sel=null;S.selScreen=i;refresh()}
-const scrName=i=>isDesk()?'Окно десктопа':'Кадр '+(i+1);
+const scrName=i=>isDesk()?_('Окно десктопа'):_('Кадр ')+(i+1);
 function refresh(){chips();
  const L=S.sel,sc=S.selScreen;
  $('inNone').style.display=(!L&&sc==null)?'':'none';
  $('inLayer').style.display=L?'':'none';$('inScreen').style.display=sc!=null?'':'none';
- $('inspT').textContent=L?'Свойства: '+L.name:sc!=null?scrName(sc):'Свойства';
- $('bS2').style.display=isDesk()?'none':'';$('bS1').textContent=isDesk()?'Окно':'Кадр 1';
+ $('inspT').textContent=L?_('Свойства: ')+L.name:sc!=null?scrName(sc):_('Свойства');
+ $('bS2').style.display=isDesk()?'none':'';$('bS1').textContent=isDesk()?_('Окно'):_('Кадр 1');
  if(L){$('fx').value=L.fx;$('idle').value=L.idle;$('delay').value=L.delay;$('dur').value=L.dur;$('sc').value=L.s;$('rot').value=L.rot;$('op').value=L.op;
   $('playW').style.display=(L.kind==='tgs'||L.kind==='sprite')?'':'none';$('pmode').value=L.pmode||'loop';$('hold').value=L.hold||3;
   $('bDup').disabled=L.kind!=='img'}
- if(sc!=null){$('zm').value=S.fit[sc].z;$('bScRep').textContent=S.shots[sc]?'Заменить':'Загрузить';$('bScDel').disabled=!S.shots[sc];$('zm').disabled=!S.shots[sc]}
+ if(sc!=null){$('zm').value=S.fit[sc].z;$('bScRep').textContent=S.shots[sc]?_('Заменить'):_('Загрузить');$('bScDel').disabled=!S.shots[sc];$('zm').disabled=!S.shots[sc]}
 }
 function fitInto(x,m,size,cover){const [iw,ih]=mediaSize(m);if(!iw)return;
  const k=(cover?Math.max:Math.min)(size/iw,size/ih),dw=iw*k,dh=ih*k;x.drawImage(m,(size-dw)/2,(size-dh)/2,dw,dh)}
@@ -413,7 +418,7 @@ function chips(){const c=$('chips');c.innerHTML='';
   d.appendChild(t);d.appendChild(document.createTextNode(name));d.onclick=fn;c.appendChild(d)};
  for(let i=0;i<nScr();i++){let src=null;const m=S.shots[i];
   if(m&&(!m.videoWidth||m.readyState>=2)){src=document.createElement('canvas');src.width=src.height=56;fitInto(src.getContext('2d'),m,56,true)}
-  add(isDesk()?'Окно':'Кадр '+(i+1),src,S.selScreen===i,()=>selectScreen(i))}
+  add(isDesk()?_('Окно'):_('Кадр ')+(i+1),src,S.selScreen===i,()=>selectScreen(i))}
  S.layers.forEach(l=>add(l.name,thumbOf(l),l===S.sel,()=>select(l)))}
 const bind=(id,key,num)=>$(id).oninput=e=>{if(!S.sel)return;S.sel[key]=num?+e.target.value:e.target.value};
 bind('fx','fx');bind('idle','idle');bind('delay','delay',1);bind('dur','dur',1);bind('sc','s',1);bind('rot','rot',1);bind('op','op',1);bind('pmode','pmode');bind('hold','hold',1);
@@ -431,7 +436,7 @@ function delLayer(){const l=S.sel;if(!l)return;if(l.kind==='video')dropVideo(l.e
 $('bUp').onclick=()=>{const i=S.layers.indexOf(S.sel);if(i>=0&&i<S.layers.length-1){[S.layers[i],S.layers[i+1]]=[S.layers[i+1],S.layers[i]]}};
 $('bDown').onclick=()=>{const i=S.layers.indexOf(S.sel);if(i>0){[S.layers[i],S.layers[i-1]]=[S.layers[i-1],S.layers[i]]}};
 $('bDup').onclick=()=>dupLayer();
-function dupLayer(){const l=S.sel;if(!l||l.kind!=='img'){say('Копировать можно PNG-слои');return}
+function dupLayer(){const l=S.sel;if(!l||l.kind!=='img'){say(_('Копировать можно PNG-слои'));return}
  const n={...l,id:++lid,x:l.x+40,y:l.y+40};S.layers.push(n);select(n)}
 
 /* ---------- режим (телефон / десктоп) и анимация появления ---------- */
@@ -445,10 +450,10 @@ function setMode(m){
  S.sel=null;S.selScreen=null;
  $('mPhone').classList.toggle('on',!isDesk());$('mDesk').classList.toggle('on',isDesk());
  for(const l of S.layers){l.x=Math.min(l.x,CW-40);l.y=Math.min(l.y,CH-40)}
- refresh();S.playing=true;S.t0=performance.now();$('bPlay').textContent='Пауза'}
+ refresh();S.playing=true;S.t0=performance.now();$('bPlay').textContent=_('Пауза')}
 $('mPhone').onclick=()=>setMode('phone');$('mDesk').onclick=()=>setMode('desktop');
-$('fmt').onchange=()=>{$('bMp4').textContent='Скачать '+($('fmt').value==='gif'?'GIF':'MP4')};
-$('anim').onchange=e=>{S.anim=e.target.value;S.playing=true;S.t0=performance.now();$('bPlay').textContent='Пауза';restartVideos()};
+$('fmt').onchange=()=>{$('bMp4').textContent=_('Скачать ')+($('fmt').value==='gif'?'GIF':'MP4')};
+$('anim').onchange=e=>{S.anim=e.target.value;S.playing=true;S.t0=performance.now();$('bPlay').textContent=_('Пауза');restartVideos()};
 
 /* ---------- кнопки загрузки ---------- */
 const pick=(b,i)=>$(b).onclick=()=>$(i).click();
@@ -459,15 +464,15 @@ $('fl').onchange=async e=>{const fs=[...e.target.files];e.target.value='';for(co
 
 /* ---------- тема / аватарка / кнопка ---------- */
 async function loadPhones(res,leftOnly){
- if(!res.ok){say('Не вышло получить тему');return}
+ if(!res.ok){say(_('Не вышло получить тему'));return}
  const j=await res.json();const mk=async u=>createImageBitmap(await(await fetch(u)).blob());
  if(isDesk()){if(S.shots[0])dropVideo(S.shots[0]);S.shots[0]=await mk(j.win);S.fit[0]={z:1,x:0,y:0};
-  say(leftOnly?'Готово (нейтральная тема — загрузи .attheme для своих цветов)':'Тема загружена');refresh();return}
+  say(leftOnly?_('Готово (нейтральная тема — загрузи .attheme для своих цветов)'):_('Тема загружена'));refresh();return}
  const ids=leftOnly?[0]:[0,1],imgs=[await mk(j.left),await mk(j.right)];
  for(const i of ids){if(S.shots[i])dropVideo(S.shots[i]);S.shots[i]=imgs[i];S.fit[i]={z:1,x:0,y:0}}
- say(leftOnly?'Готово (чат на нейтральной теме — загрузи .attheme для своих цветов)':'Тема загружена');refresh()}
+ say(leftOnly?_('Готово (чат на нейтральной теме — загрузи .attheme для своих цветов)'):_('Тема загружена'));refresh()}
 async function reloadTheme(){
- say('Рисую…');const fd=new FormData();
+ say(_('Рисую…'));const fd=new FormData();
  if(S.theme&&S.theme.file)fd.append('theme',S.theme.file);
  fd.append('send',S.send?'1':'0');if(S.avatar)fd.append('avatar',S.avatar);if(S.wall)fd.append('wallpaper',S.wall);
  await loadPhones(await fetch(isDesk()?'/api/desktop':'/api/phones',{method:'POST',body:fd,headers:hdr()}),!S.theme)}
@@ -477,7 +482,7 @@ $('fav').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)re
 $('bWall').onclick=()=>$('fwall').click();
 $('fwall').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;S.wall=f;$('bWallX').style.display='';await reloadTheme()};
 $('bWallX').onclick=async()=>{S.wall=null;$('bWallX').style.display='none';await reloadTheme()};
-$('bBtn').onclick=async()=>{S.send=!S.send;$('bBtn').textContent=S.send?'Кнопка: отправить':'Кнопка: микрофон';await reloadTheme()};
+$('bBtn').onclick=async()=>{S.send=!S.send;$('bBtn').textContent=S.send?_('Кнопка: отправить'):_('Кнопка: микрофон');await reloadTheme()};
 
 /* ---------- мышь / касания ---------- */
 let drag=null;
@@ -540,7 +545,7 @@ let dd=0;
 function zoneAt(e){const r=cv.getBoundingClientRect();
  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)return null;
  return phoneAt([(e.clientX-r.left)/r.width*CW,(e.clientY-r.top)/r.height*CH],steadyT())}
-function dropLabel(z){return z==null?'Отпусти: добавлю слоем (.attheme — как тему)':isDesk()?'Отпусти: поставлю в окно десктопа':'Отпусти: поставлю в кадр '+(z+1)}
+function dropLabel(z){return z==null?_('Отпусти: добавлю слоем (.attheme — как тему)'):isDesk()?_('Отпусти: поставлю в окно десктопа'):_('Отпусти: поставлю в кадр ')+(z+1)}
 addEventListener('dragenter',e=>{if(!hasFiles(e))return;dd++;$('drop').classList.add('on')});
 addEventListener('dragover',e=>{if(!hasFiles(e))return;e.preventDefault();const z=zoneAt(e);S.dropZone=z;$('dropT').textContent=dropLabel(z)});
 addEventListener('dragleave',e=>{if(!hasFiles(e))return;dd=Math.max(0,dd-1);if(!dd){$('drop').classList.remove('on');S.dropZone=null}});
@@ -553,48 +558,50 @@ addEventListener('drop',async e=>{if(!hasFiles(e))return;e.preventDefault();dd=0
   if(isMedia(f)){
    if(screen!=null&&screen<=1){await setScreen(screen,f);screen=screen===z?1-z:2;continue}
    await addLayerFromFile(f);continue}
-  say('Не знаю этот формат: '+f.name)}});
+  say(_('Не знаю этот формат: ')+f.name)}});
 addEventListener('paste',async e=>{const fs=[...(e.clipboardData?.files||[])];for(const f of fs)if(isMedia(f))await addLayerFromFile(f)});
 
 /* ---------- метка и оплата (Telegram Stars) ---------- */
 function updWm(){
  const st=$('wmStat'),btns=$('wmBtns'),use=$('bWmUse');
  if(!AUTHED||!ME){btns.style.display='none';use.style.display='none';
-  st.textContent=AUTHED?'Загружаю данные…':'Чтобы убрать метку, открой редактор из бота (кнопка «Редактор для ПК» или «Редактор»): оплата звёздами идёт через Telegram.';return}
- $('bBuyPost').textContent='Убрать: '+ME.wm_stars+' звёзд';$('bBuySub').textContent='Подписка '+ME.sub_stars+' звёзд';
+  st.textContent=AUTHED?_('Загружаю данные…'):_('Чтобы убрать метку, открой редактор из бота (кнопка «Редактор для ПК» или «Редактор»): оплата звёздами идёт через Telegram.');return}
+ $('bBuyPost').textContent=_('Убрать: ')+ME.wm_stars+_(' звёзд');$('bBuySub').textContent=_('Подписка ')+ME.sub_stars+_(' звёзд');
  if(ME.sub_active){btns.style.display='none';use.style.display='none';
-  st.textContent='Подписка активна до '+new Date(ME.sub_until*1000).toLocaleDateString('ru-RU')+' — метки в экспорте нет.';return}
+  st.textContent=_('Подписка активна до ')+new Date(ME.sub_until*1000).toLocaleDateString(LANG==='en'?'en-GB':'ru-RU')+_(' — метки в экспорте нет.');return}
  btns.style.display='';
- if(ME.credits>0){use.style.display='';use.textContent=(S.wantNowm?'Без метки включено':'Убрать метку (оплаченных постов: '+ME.credits+')');
-  st.textContent='Оплаченный пост списывается только после отправки результата — если закроешь страницу, он сохранится.'}
- else{use.style.display='none';st.textContent='Метка стоит поверх всего и закрыть её нельзя. Убрать: '+ME.wm_stars+' звёзд за один пост или подписка '+ME.sub_stars+' звёзд на '+ME.sub_days+' дней.'}
+ if(ME.credits>0){use.style.display='';use.textContent=(S.wantNowm?_('Без метки включено'):_('Убрать метку (оплаченных постов: ')+ME.credits+')');
+  st.textContent=_('Оплаченный пост списывается только после отправки результата — если закроешь страницу, он сохранится.')}
+ else{use.style.display='none';st.textContent=_('Метка стоит поверх всего и закрыть её нельзя. Убрать: ')+ME.wm_stars+_(' звёзд за один пост или подписка ')+ME.sub_stars+_(' звёзд на ')+ME.sub_days+_(' дней.')}
 }
 async function loadMe(){if(!AUTHED)return updWm();
- try{const r=await fetch('/api/me',{headers:hdr()});if(r.ok)ME=await r.json()}catch(e){}updWm()}
+ try{const r=await fetch('/api/me',{headers:hdr()});if(r.ok)ME=await r.json()}catch(e){}
+ let sv=null;try{sv=localStorage.getItem('qqlang')}catch(e){}
+ if(ME&&ME.lang&&!sv&&ME.lang!==LANG&&typeof setLang==='function')setLang(ME.lang,false);else updWm()}
 $('bWmUse').onclick=()=>{S.wantNowm=!S.wantNowm;updWm()};
 async function buy(kind){
  try{const r=await fetch('/api/invoice?kind='+kind,{headers:hdr()});const j=await r.json();
-  if(!j.link){say('Не удалось создать счёт');return}
+  if(!j.link){say(_('Не удалось создать счёт'));return}
   const before=ME?[ME.credits,ME.sub_until]:[0,0];
   if(!(tg&&tg.openInvoice)){ // браузер ПК: счёт открывается в Telegram, потом обновляем статус
-   window.open(j.link,'_blank');say('Оплати счёт в Telegram — жду оплату…');
+   window.open(j.link,'_blank');say(_('Оплати счёт в Telegram — жду оплату…'));
    for(let i=0;i<90;i++){await new Promise(r=>setTimeout(r,2000));await loadMe();
-    if(ME&&(ME.credits!==before[0]||ME.sub_until!==before[1])){S.wantNowm=true;updWm();say('Оплачено: метка в экспорте убрана');return}}
-   say('Оплата не найдена — нажми ещё раз после оплаты');return}
+    if(ME&&(ME.credits!==before[0]||ME.sub_until!==before[1])){S.wantNowm=true;updWm();say(_('Оплачено: метка в экспорте убрана'));return}}
+   say(_('Оплата не найдена — нажми ещё раз после оплаты'));return}
   tg.openInvoice(j.link,async st=>{
-   if(st!=='paid'){say(st==='cancelled'?'Оплата отменена':'Оплата не прошла');return}
-   say('Оплачено, обновляю…');
+   if(st!=='paid'){say(st==='cancelled'?_('Оплата отменена'):_('Оплата не прошла'));return}
+   say(_('Оплачено, обновляю…'));
    for(let i=0;i<8;i++){await new Promise(r=>setTimeout(r,1000));await loadMe();
     if(ME&&(ME.credits!==before[0]||ME.sub_until!==before[1]))break}
-   S.wantNowm=true;updWm();say('Готово: метка в экспорте убрана')})
- }catch(e){say('Ошибка оплаты')}}
+   S.wantNowm=true;updWm();say(_('Готово: метка в экспорте убрана'))})
+ }catch(e){say(_('Ошибка оплаты'))}}
 $('bBuyPost').onclick=()=>buy('post');$('bBuySub').onclick=()=>buy('sub');
 loadMe();
 
 /* ---------- экспорт ---------- */
 function bar(v){const b=$('bar');b.style.display=v==null?'none':'block';if(v!=null)b.firstElementChild.style.width=(v*100)+'%'}
 async function record(){
- if(typeof MediaRecorder==='undefined')throw new Error('Этот браузер не умеет записывать видео');
+ if(typeof MediaRecorder==='undefined')throw new Error(_('Этот браузер не умеет записывать видео'));
  restartVideos();
  const size=720,c=document.createElement('canvas');c.width=size;c.height=evenN(size*CH/CW);const x=c.getContext('2d');
  const T=total(),mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm','video/mp4'].find(m=>MediaRecorder.isTypeSupported(m));
@@ -614,22 +621,22 @@ async function post(blob,kind,mode){
  fd.append('fmt',$('fmt').value);fd.append('layout',isDesk()?'desktop':'phone');fd.append('w',String(kind==='photo'?CW:720));fd.append('nowm',nowm()?'1':'0');fd.append('wmc',wmDark()?'dark':'light');fd.append('intro',introEnd());fd.append('total',total());fd.append('seconds',59);
  return fetch('/api/send',{method:'POST',body:fd,headers:hdr()});
 }
-$('bSend').onclick=async()=>{busy(true);try{say('Записываю…');const b=await record();say('Склеиваю и отправляю…');
- const r=await post(b,'video','send');if(r.ok){say('Готово — ищи в чате с ботом');tg&&setTimeout(()=>tg.close(),900)}else say('Ошибка отправки: '+(await r.text()).slice(0,140))}
- catch(e){console.error(e);say('Ошибка записи: '+(e.message||e))}busy(false)};
-$('bMp4').onclick=async()=>{busy(true);try{say('Записываю…');const b=await record();say($('fmt').value==='gif'?'Собираю GIF…':'Склеиваю MP4…');
- const r=await post(b,'video','download');if(r.ok){dl(await r.blob(),$('fmt').value==='gif'?'preview.gif':'preview.mp4');say('Готово')}else say('Ошибка конвертации: '+(await r.text()).slice(0,140))}
- catch(e){console.error(e);say('Ошибка записи: '+(e.message||e))}busy(false)};
+$('bSend').onclick=async()=>{busy(true);try{say(_('Записываю…'));const b=await record();say(_('Склеиваю и отправляю…'));
+ const r=await post(b,'video','send');if(r.ok){say(_('Готово — ищи в чате с ботом'));tg&&setTimeout(()=>tg.close(),900)}else say(_('Ошибка отправки: ')+(await r.text()).slice(0,140))}
+ catch(e){console.error(e);say(_('Ошибка записи: ')+(e.message||e))}busy(false)};
+$('bMp4').onclick=async()=>{busy(true);try{say(_('Записываю…'));const b=await record();say($('fmt').value==='gif'?_('Собираю GIF…'):_('Склеиваю MP4…'));
+ const r=await post(b,'video','download');if(r.ok){dl(await r.blob(),$('fmt').value==='gif'?'preview.gif':'preview.mp4');say(_('Готово'))}else say(_('Ошибка конвертации: ')+(await r.text()).slice(0,140))}
+ catch(e){console.error(e);say(_('Ошибка записи: ')+(e.message||e))}busy(false)};
 $('bPng').onclick=()=>{const c=document.createElement('canvas');c.width=CW;c.height=CH;render(c.getContext('2d'),CW,steadyT(),false,false);
- c.toBlob(async b=>{busy(true);try{say('Готовлю PNG…');const r=await post(b,'photo',initData?'send':'download');
-  if(!r.ok)say('Ошибка: '+(await r.text()).slice(0,140));else if(initData)say('PNG отправлен в чат');else{dl(await r.blob(),'preview.png');say('Готово')}}
-  catch(e){say('Ошибка')}busy(false)},'image/png')};
+ c.toBlob(async b=>{busy(true);try{say(_('Готовлю PNG…'));const r=await post(b,'photo',initData?'send':'download');
+  if(!r.ok)say(_('Ошибка: ')+(await r.text()).slice(0,140));else if(initData)say(_('PNG отправлен в чат'));else{dl(await r.blob(),'preview.png');say(_('Готово'))}}
+  catch(e){say(_('Ошибка'))}busy(false)},'image/png')};
 
 /* ---------- эмодзи из чата бота ---------- */
 async function addEmoji(it){
  if(S.seen.has(it.id))return;S.seen.add(it.id);
  const bytes=Uint8Array.from(atob(it.b64),c=>c.charCodeAt(0)),n=S.layers.length;
- const L={id:++lid,name:(it.kind==='img'?'Картинка ':'Стикер ')+(++S.emoCount),x:CW/2+((n%5)-2)*70,y:CH/2+((n%3)-1)*60,s:1,rot:0,op:1,flip:false,fx:'pop',idle:'none',
+ const L={id:++lid,name:(it.kind==='img'?_('Картинка '):_('Стикер '))+(++S.emoCount),x:CW/2+((n%5)-2)*70,y:CH/2+((n%3)-1)*60,s:1,rot:0,op:1,flip:false,fx:'pop',idle:'none',
   delay:Math.min(introEnd()+.2,4),dur:.5,pmode:'hold',hold:3,bw:220,bh:220};
  if(it.kind==='tgs'){Object.assign(L,{kind:'tgs',...mkTgs(await parseTgs(bytes))})}
  else if(it.kind==='sprite'){const img=await createImageBitmap(new Blob([bytes],{type:'image/png'}));
@@ -638,12 +645,35 @@ async function addEmoji(it){
   Object.assign(L,{kind:'img',img,bw:img.width*k,bh:img.height*k})}
  if(L.tdur){const d=L.tdur;L.hold=Math.min(9,+(d*Math.max(1,Math.round(3/d))).toFixed(2))}
  S.layers.push(L);select(L);
- S.playing=true;S.t0=performance.now()-Math.max(0,L.delay-.15)*1000;$('bPlay').textContent='Пауза';
+ S.playing=true;S.t0=performance.now()-Math.max(0,L.delay-.15)*1000;$('bPlay').textContent=_('Пауза');
 }
 async function poll(){try{const r=await fetch('/api/emoji?after='+S.emoLast,{headers:hdr()});
  if(r.ok){const j=await r.json();S.emoLast=j.last;for(const it of j.items)await addEmoji(it)}}catch(e){}}
 if(AUTHED){poll();setInterval(poll,2000)}
 
+function applyLang(){
+ document.documentElement.lang=LANG;
+ const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;
+ while(n=w.nextNode()){
+  const par=n.parentNode;if(!par||par.tagName==='SCRIPT'||par.tagName==='STYLE'||par.closest('.lang'))continue;
+  if(n.__ru===undefined){const v=n.nodeValue,t=v.trim();n.__ru=(t&&REV_EN[t]!==undefined)?v.replace(t,REV_EN[t]):v}
+  const raw=n.__ru,t=raw.trim();if(!t)continue;n.nodeValue=raw.replace(t,_(t))}
+}
+function setLang(l,manual){
+ LANG=l;if(manual){try{localStorage.setItem('qqlang',l)}catch(e){}}
+ $('lRu').classList.toggle('on',l==='ru');$('lEn').classList.toggle('on',l==='en');
+ applyLang();relabel()}
+function relabel(){
+ $('bPlay').textContent=_(S.playing?'Пауза':'Играть');
+ $('bBtn').textContent=_(S.send?'Кнопка: отправить':'Кнопка: микрофон');
+ $('bMp4').textContent=_('Скачать ')+($('fmt').value==='gif'?'GIF':'MP4');
+ refresh();updWm()}
+function pickLang(){let sv=null;try{sv=localStorage.getItem('qqlang')}catch(e){}
+ if(sv==='ru'||sv==='en')return sv;
+ const c=((tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user&&tg.initDataUnsafe.user.language_code)||navigator.language||'ru').toLowerCase();
+ return /^(ru|uk|be|kk)/.test(c)?'ru':'en'}
+$('lRu').onclick=()=>setLang('ru',true);$('lEn').onclick=()=>setLang('en',true);
+setLang(pickLang(),false);
 refresh();loop();
 </script>
 </body>
