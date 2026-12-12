@@ -676,3 +676,21 @@ def render_video(theme: Theme, out_path: str, seconds: int = 59, shots=None, out
             f.write(f"file '{ip}'\n" + f"file '{lp}'\n" * k)
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lst,
                         "-t", str(seconds), "-c", "copy", "-movflags", "+faststart", out_path], check=True)
+
+
+def mp4_to_gif(src: str, dst: str, width: int = 540, fps: int = 20):
+    """GIF с палитрой (бесконечный цикл). Размер растёт быстро, поэтому уменьшаем кадр и частоту."""
+    vf = (f"fps={fps},scale={width}:-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];"
+          "[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", src, "-vf", vf, "-loop", "0", dst], check=True)
+
+
+def render_gif(theme: Theme, out_path: str, shots=None, avatar=None, send=False, wallpaper=None, watermark=True,
+               anim="classic", width: int = 540):
+    """GIF = одно интро + один цикл (сам GIF зацикливается, 59 секунд тут не нужны)."""
+    sc = Scene(theme, shots, avatar, send, wallpaper, watermark, anim)
+    seconds = (int(round((INTRO_END + 0.15) * FPS)) / FPS + sc.loop_s) if sc.dynamic else 4.0
+    with tempfile.TemporaryDirectory() as tmp:
+        mp4 = os.path.join(tmp, "a.mp4")
+        render_video(theme, mp4, seconds, shots, 720, avatar, send, wallpaper, watermark, anim)
+        mp4_to_gif(mp4, out_path, width)

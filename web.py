@@ -346,6 +346,9 @@ async def api_send(request: web.Request):
         elif u["credits"] > 0:
             remove, use_credit = True, True
     dark_text = str(form.get("wmc", "light")) == "dark"
+    fmt = "gif" if str(form.get("fmt", "mp4")) == "gif" and kind != "photo" else "mp4"
+    if fmt == "gif":
+        seconds = total        # GIF зациклен сам: одна запись, без растягивания до 59 с
     layout = "desktop" if str(form.get("layout", "phone")) == "desktop" else "phone"
     try:
         out_w = max(64, min(int(float(form.get("w", 720))), 2560))
@@ -397,11 +400,20 @@ async def api_send(request: web.Request):
                 open(lst, "w").write(f"file '{head}'\n" + f"file '{tl}'\n" * k)
                 await run("ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lst,
                           "-t", str(seconds), "-c", "copy", "-movflags", "+faststart", out)
-            if mode == "download":
+            if fmt == "gif":
+                from render import mp4_to_gif
+                gif = os.path.join(tmp, "out.gif")
+                await asyncio.to_thread(mp4_to_gif, out, gif, 720 if layout == "desktop" else 540)
+                if mode == "download":
+                    resp = web.Response(body=open(gif, "rb").read(), content_type="image/gif")
+                else:
+                    await app["bot"].send_document(uid, FSInputFile(gif, "preview.gif"))
+                    resp = web.json_response({"ok": True})
+            elif mode == "download":
                 resp = web.Response(body=open(out, "rb").read(), content_type="video/mp4")
             else:
                 await app["bot"].send_animation(uid, FSInputFile(out, "preview.mp4"), width=out_w, height=out_h,
-                                                duration=seconds)
+                                                duration=int(seconds))
                 resp = web.json_response({"ok": True})
             if use_credit:
                 store.consume_credit(uid)

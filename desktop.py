@@ -244,3 +244,11 @@ def render_desktop_video(theme, out_path, seconds=59, shot=None, out=960, avatar
             f.write(f"file '{ip}'\n" + f"file '{lp}'\n" * k)
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lst, "-t", str(seconds),
                         "-c", "copy", "-movflags", "+faststart", out_path], check=True)
+
+
+def render_desktop_gif(theme, out_path, shot=None, avatar=None, send=False, wallpaper=None, watermark=True,
+                       anim="classic", width=720):
+    with tempfile.TemporaryDirectory() as tmp:
+        mp4 = os.path.join(tmp, "a.mp4")
+        render_desktop_video(theme, mp4, 4, shot, 960, avatar, send, wallpaper, watermark, anim)
+        R.mp4_to_gif(mp4, out_path, width)

@@ -21,8 +21,8 @@ from config import (EMOJI_PRIVACY, EMOJI_TERMS, NOWM_WINDOW, SUB_DAYS, SUB_STARS
 from fetch_theme import (ThemeFetchError, find_theme_link, start_cloud, stop_cloud, theme_from_slug,
                          theme_from_url)
 from i18n import LANGS, guess, menu_text, tr
-from desktop import render_desktop_preview, render_desktop_video
-from render import ANIMS, VideoShot, render_preview, render_video
+from desktop import render_desktop_gif, render_desktop_preview, render_desktop_video
+from render import ANIMS, VideoShot, render_gif, render_preview, render_video
 from stickers import (animated_map, custom_ids, file_bytes, render_static, unicode_emojis,
                       video_to_sprite)
 from web import add_emoji, make_token, start_web
@@ -62,7 +62,7 @@ def new_state(theme, title, waiting=False):
     return {"theme": theme, "title": title, "shots": [], "waiting": waiting, "busy": False,
             "avatar": None, "send": False, "waiting_avatar": False, "wallpaper": None, "waiting_wall": False,
             "nowm_req": False, "nowm_until": 0, "await_pay": False,
-            "mode": "phone", "anim": "classic"}
+            "mode": "phone", "anim": "classic", "fmt": "mp4"}
 
 
 # ---------------- метка / оплата ----------------
@@ -99,7 +99,8 @@ def kb(st, lang, show_wm, uid=None):
             [InlineKeyboardButton(text=tr(lang, "btn_wall"), callback_data="wall")],
             [InlineKeyboardButton(text=tr(lang, "btn_avatar"), callback_data="avatar"),
              InlineKeyboardButton(text=tr(lang, "btn_send" if send else "btn_mic"), callback_data="btn")],
-            [InlineKeyboardButton(text=tr(lang, "btn_anim", name=tr(lang, "anim_" + anim)), callback_data="anim")]]
+            [InlineKeyboardButton(text=tr(lang, "btn_anim", name=tr(lang, "anim_" + anim)), callback_data="anim"),
+             InlineKeyboardButton(text=tr(lang, "btn_fmt", f=(st or {}).get("fmt", "mp4").upper()), callback_data="fmt")]]
     if WEBAPP_URL:
         rows.append([InlineKeyboardButton(text=tr(lang, "btn_editor"), web_app=WebAppInfo(url=WEBAPP_URL))])
         if uid:
@@ -198,7 +199,14 @@ async def send_result(m: Message, uid: int, caption: str, with_kb: bool):
         status = await m.answer(tr(lang, "rendering"))
         with tempfile.TemporaryDirectory() as tmp:
             out = os.path.join(tmp, "preview.mp4")
-            if desk:
+            if st.get("fmt") == "gif":     # GIF: одно интро + один цикл, файл зациклен сам
+                gif = os.path.join(tmp, "preview.gif")
+                if desk:
+                    await asyncio.to_thread(render_desktop_gif, st["theme"], gif, shot, av, snd, wall, not off, anim)
+                else:
+                    await asyncio.to_thread(render_gif, st["theme"], gif, shots, av, snd, wall, not off, anim)
+                await m.answer_document(FSInputFile(gif, "preview.gif"))
+            elif desk:
                 await asyncio.to_thread(render_desktop_video, st["theme"], out, VIDEO_SECONDS, shot, 960, av, snd,
                                         wall, not off, anim)
                 await m.answer_animation(FSInputFile(out, "preview.mp4"), width=960, height=632, duration=VIDEO_SECONDS)
@@ -372,6 +380,16 @@ async def mode_cb(c: CallbackQuery):
     st["mode"] = "phone" if st.get("mode") == "desktop" else "desktop"
     st["shots"] = []          # скриншоты у телефонов и десктопа разные
     await c.answer()
+    await rerender(c.message, c.from_user.id)
+
+
+@dp.callback_query(F.data == "fmt")
+async def fmt_cb(c: CallbackQuery):
+    lang, st = lg(c.from_user.id, c.from_user), need_state(c)
+    if not st:
+        return await c.answer(tr(lang, "need_theme"), show_alert=True)
+    st["fmt"] = "gif" if st.get("fmt", "mp4") == "mp4" else "mp4"
+    await c.answer(st["fmt"].upper())
     await rerender(c.message, c.from_user.id)
 
 

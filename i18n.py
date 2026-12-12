@@ -48,7 +48,7 @@ RU = {
     # метка и оплата
     "btn_desktop": "Десктоп версия", "btn_phone": "Телефонная версия", "btn_anim": "Анимация: {name}",
     "anim_classic": "стандартная", "anim_side": "сбоку", "anim_top": "сверху",
-    "btn_pc": "Редактор для ПК (в браузере)",
+    "btn_pc": "Редактор для ПК (в браузере)", "btn_fmt": "Формат: {f}",
     "desktop_shot_prompt": "Пришли скриншот десктопа (картинкой) — он заполнит окно целиком. Без скриншота окно рисуется по теме. /noshot — вернуть окно из темы.",
     "desktop_video": "В десктопной версии пока только картинки.",
     "pc_text": "Редактор для ПК откроется в браузере. Ссылка личная и действует 3 дня — не пересылай её.",
@@ -119,7 +119,7 @@ EN = {
     "btn_wm": "Remove mark · {wm} ⭐",
     "btn_desktop": "Desktop version", "btn_phone": "Phone version", "btn_anim": "Animation: {name}",
     "anim_classic": "standard", "anim_side": "from the side", "anim_top": "from the top",
-    "btn_pc": "PC editor (in browser)",
+    "btn_pc": "PC editor (in browser)", "btn_fmt": "Format: {f}",
     "desktop_shot_prompt": "Send a desktop screenshot (as an image) — it fills the window completely. Without it the window is drawn from the theme. /noshot to go back to the themed window.",
     "desktop_video": "The desktop version supports images only for now.",
     "pc_text": "The PC editor opens in your browser. The link is personal and valid for 3 days — don’t forward it.",
