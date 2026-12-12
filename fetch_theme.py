@@ -1,4 +1,4 @@
-"""Получение .attheme по ссылке: прямая ссылка на файл или t.me/addtheme/<slug> (нужна user-сессия Telethon)."""
+"""Получение файла темы по прямой ссылке (https://…/theme.attheme, GitHub blob/raw и т.п.)."""
 import asyncio
 import ipaddress
 import logging
@@ -13,9 +13,6 @@ from yarl import URL
 MAX_BYTES = 5 * 1024 * 1024
 ALLOW_PRIVATE = os.getenv("ALLOW_PRIVATE_URLS") == "1"   # только для локальных тестов
 
-ADDTHEME_RE = re.compile(
-    r"(?:https?://)?(?:t\.me|telegram\.me|telegram\.dog)/addtheme/([A-Za-z0-9_\-]+)"
-    r"|tg://addtheme\?slug=([A-Za-z0-9_\-]+)", re.I)
 URL_RE = re.compile(r"https?://[^\s<>\"']+", re.I)
 
 
@@ -28,12 +25,9 @@ class ThemeFetchError(Exception):
 
 
 def find_theme_link(text: str):
-    """→ ('slug', slug) | ('url', url) | None"""
+    """→ ('url', url) | None"""
     if not text:
         return None
-    m = ADDTHEME_RE.search(text)
-    if m:
-        return "slug", m.group(1) or m.group(2)
     for u in URL_RE.findall(text):
         u = u.rstrip(".,;:)!?»")
         path = urlparse(u).path.lower()
@@ -99,56 +93,3 @@ async def theme_from_url(url: str):
             except aiohttp.ClientError:
                 raise ThemeFetchError("fe_download")
         raise ThemeFetchError("fe_redirects")
-
-
-# ---------- t.me/addtheme/<slug> через user-сессию (account.getTheme доступен только пользователям) ----------
-_client = None
-
-
-async def start_cloud():
-    """Подключает Telethon, если заданы TG_API_ID / TG_API_HASH / TG_SESSION (StringSession)."""
-    global _client
-    api_id, api_hash, sess = os.getenv("TG_API_ID"), os.getenv("TG_API_HASH"), os.getenv("TG_SESSION")
-    if not (api_id and api_hash and sess):
-        logging.info("cloud themes: TG_API_ID/TG_API_HASH/TG_SESSION не заданы — ссылки t.me/addtheme отключены")
-        return
-    try:
-        from telethon import TelegramClient
-        from telethon.sessions import StringSession
-        c = TelegramClient(StringSession(sess), int(api_id), api_hash)
-        await c.connect()
-        if not await c.is_user_authorized():
-            logging.error("cloud themes: сессия не авторизована")
-            await c.disconnect()
-            return
-        _client = c
-        logging.info("cloud themes: ok")
-    except Exception:
-        logging.exception("cloud themes: не удалось запустить Telethon")
-
-
-async def stop_cloud():
-    if _client:
-        await _client.disconnect()
-
-
-def cloud_enabled() -> bool:
-    return _client is not None
-
-
-async def theme_from_slug(slug: str):
-    if _client is None:
-        raise ThemeFetchError("fe_cloud_off")
-    from telethon.tl.functions.account import GetThemeRequest
-    from telethon.tl.types import InputThemeSlug
-    try:
-        th = await _client(GetThemeRequest(format="android", theme=InputThemeSlug(slug=slug)))
-    except Exception as e:
-        if "THEME_SLUG_INVALID" in str(e) or "THEME_INVALID" in str(e):
-            raise ThemeFetchError("fe_slug_bad")
-        logging.exception("getTheme failed")
-        raise ThemeFetchError("fe_cloud_fail")
-    if not getattr(th, "document", None):
-        raise ThemeFetchError("fe_no_file")
-    data = await _client.download_media(th.document, file=bytes)
-    return data, (th.title or slug)

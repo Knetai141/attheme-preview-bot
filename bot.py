@@ -10,7 +10,7 @@ from datetime import datetime
 from aiogram import Bot, Dispatcher, F
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart
-from aiogram.types import (BufferedInputFile, CallbackQuery, FSInputFile, InlineKeyboardButton,
+from aiogram.types import (BotCommand, BufferedInputFile, CallbackQuery, FSInputFile, InlineKeyboardButton,
                            InlineKeyboardMarkup, LabeledPrice, Message, PreCheckoutQuery, WebAppInfo)
 from PIL import Image
 
@@ -18,8 +18,7 @@ import store
 from attheme import Theme, default_theme
 from config import (EMOJI_PRIVACY, EMOJI_TERMS, NOWM_WINDOW, SUB_DAYS, SUB_STARS, SUPPORT_URL, WEBAPP_URL,
                     WM_STARS)
-from fetch_theme import (ThemeFetchError, find_theme_link, start_cloud, stop_cloud, theme_from_slug,
-                         theme_from_url)
+from fetch_theme import ThemeFetchError, find_theme_link, theme_from_url
 from i18n import LANGS, guess, menu_text, tr
 from desktop import render_desktop_gif, render_desktop_preview, render_desktop_video
 from render import ANIMS, VideoShot, render_gif, render_preview, render_video
@@ -242,25 +241,33 @@ def lang_kb():
                                                   for k, n in LANGS.items()])
 
 
-def menu_kb(lang):
-    def btn(key, emoji_id, kind):
+def menu_kb(lang, uid=None):
+    def legal(key, emoji_id, kind):
         kw = {"icon_custom_emoji_id": emoji_id} if emoji_id else {}
         if WEBAPP_URL:
             return InlineKeyboardButton(text=tr(lang, key), url=f"{WEBAPP_URL}/{kind}?lang={lang}", **kw)
         return InlineKeyboardButton(text=tr(lang, key), callback_data=f"legal:{kind}", **kw)
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [btn("btn_privacy", EMOJI_PRIVACY, "privacy"), btn("btn_terms", EMOJI_TERMS, "terms")],
-        [InlineKeyboardButton(text=tr(lang, "btn_support"), url=SUPPORT_URL)]])
+    rows = []
+    if WEBAPP_URL:
+        rows.append([InlineKeyboardButton(text=tr(lang, "btn_open_editor"), web_app=WebAppInfo(url=WEBAPP_URL))])
+        if uid:
+            rows.append([InlineKeyboardButton(text=tr(lang, "btn_pc"), url=pc_url(uid))])
+    rows.append([InlineKeyboardButton(text=tr(lang, "btn_m_shots"), callback_data="menu:shots"),
+                 InlineKeyboardButton(text=tr(lang, "btn_m_shop"), callback_data="menu:shop")])
+    rows.append([InlineKeyboardButton(text=tr(lang, "btn_m_lang"), callback_data="menu:lang")])
+    rows.append([legal("btn_privacy", EMOJI_PRIVACY, "privacy"), legal("btn_terms", EMOJI_TERMS, "terms")])
+    rows.append([InlineKeyboardButton(text=tr(lang, "btn_support"), url=SUPPORT_URL)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-async def send_menu(m: Message, lang: str):
+async def send_menu(m: Message, lang: str, uid=None):
     try:
-        await m.answer(menu_text(lang, VIDEO_SECONDS), parse_mode="HTML", reply_markup=menu_kb(lang))
+        await m.answer(menu_text(lang, VIDEO_SECONDS), parse_mode="HTML", reply_markup=menu_kb(lang, uid))
     except TelegramBadRequest:
         # если Telegram не принял премиум-эмодзи в тексте/кнопках — отправляем обычными
         logging.warning("menu with custom emoji rejected, falling back")
         kb_plain = InlineKeyboardMarkup(inline_keyboard=[
-            [b.model_copy(update={"icon_custom_emoji_id": None}) for b in row] for row in menu_kb(lang).inline_keyboard])
+            [b.model_copy(update={"icon_custom_emoji_id": None}) for b in row] for row in menu_kb(lang, uid).inline_keyboard])
         await m.answer(menu_text(lang, VIDEO_SECONDS, with_emoji=False), parse_mode="HTML", reply_markup=kb_plain)
 
 
@@ -269,8 +276,39 @@ async def start(m: Message):
     uid = m.from_user.id
     lg(uid, m.from_user)
     if store.get(uid)["lang"]:
-        return await send_menu(m, store.get(uid)["lang"])
+        return await send_menu(m, store.get(uid)["lang"], uid)
     await m.answer(tr("ru", "choose_lang"), reply_markup=lang_kb())
+
+
+@dp.message(Command("menu"))
+async def menu_cmd(m: Message):
+    uid = m.from_user.id
+    await send_menu(m, lg(uid, m.from_user), uid)
+
+
+@dp.callback_query(F.data == "menu:shots")
+async def menu_shots(c: CallbackQuery):
+    uid, lang = c.from_user.id, lg(c.from_user.id, c.from_user)
+    st = pending.get(uid)
+    if not st:
+        pending[uid] = st = new_state(default_theme(), "Preview" if lang == "en" else "Превью", waiting=True)
+    st.update(shots=[], waiting=True, waiting_avatar=False, waiting_wall=False)
+    await c.message.answer(tr(lang, "desktop_shot_prompt" if st.get("mode") == "desktop" else "shots_prompt"),
+                           parse_mode="HTML")
+    await c.answer()
+
+
+@dp.callback_query(F.data == "menu:shop")
+async def menu_shop(c: CallbackQuery):
+    lg(c.from_user.id, c.from_user)
+    await c.answer()
+    await send_shop(c.message, c.from_user.id)
+
+
+@dp.callback_query(F.data == "menu:lang")
+async def menu_lang(c: CallbackQuery):
+    await c.answer()
+    await c.message.answer(tr("ru", "choose_lang"), reply_markup=lang_kb())
 
 
 @dp.message(Command("language"))
@@ -289,7 +327,7 @@ async def lang_cb(c: CallbackQuery):
         await c.message.delete()
     except TelegramBadRequest:
         pass
-    await send_menu(c.message, lang)
+    await send_menu(c.message, lang, c.from_user.id)
 
 
 @dp.callback_query(F.data.startswith("legal:"))
@@ -562,10 +600,10 @@ async def on_doc(m: Message, bot: Bot):
 
 async def handle_link(m: Message, link) -> None:
     uid = m.from_user.id
-    lang, (kind, val) = lg(uid, m.from_user), link
+    lang, (_, val) = lg(uid, m.from_user), link
     status = await m.answer(tr(lang, "dl_link"))
     try:
-        raw, title = await (theme_from_slug(val) if kind == "slug" else theme_from_url(val))
+        raw, title = await theme_from_url(val)
     except ThemeFetchError as e:
         return await status.edit_text(tr(lang, e.key, **e.kw))
     except Exception:
@@ -649,17 +687,35 @@ async def on_text(m: Message, bot: Bot):
     await emoji_reply(m, uid, n)
 
 
+COMMANDS_RU = [("start", "Главное меню"), ("menu", "Меню с кнопками"), ("shots", "Скриншоты и видео в рамки"),
+               ("editor", "Редактор (в Telegram и на ПК)"), ("shop", "Убрать метку (звёзды)"), ("language", "Язык"),
+               ("noshot", "Сбросить скриншот"), ("nowall", "Убрать обои"), ("noavatar", "Убрать аватарку"),
+               ("done", "Готово (с одним скриншотом)")]
+COMMANDS_EN = [("start", "Main menu"), ("menu", "Menu with buttons"), ("shots", "Screenshots and videos in frames"),
+               ("editor", "Editor (Telegram and PC)"), ("shop", "Remove the mark (Stars)"), ("language", "Language"),
+               ("noshot", "Reset the screenshot"), ("nowall", "Remove wallpaper"), ("noavatar", "Remove avatar"),
+               ("done", "Done (with one screenshot)")]
+
+
+async def set_commands(bot: Bot):
+    """Меню «/» у поля ввода: русский для ru-клиентов, английский по умолчанию."""
+    try:
+        await bot.set_my_commands([BotCommand(command=c, description=d) for c, d in COMMANDS_EN])
+        await bot.set_my_commands([BotCommand(command=c, description=d) for c, d in COMMANDS_RU], language_code="ru")
+    except Exception:
+        logging.exception("set_my_commands failed")
+
+
 async def main():
     store.init()
     bot = Bot(BOT_TOKEN)
+    await set_commands(bot)
     runner = await start_web(bot, BOT_TOKEN, pending)
-    await start_cloud()
     await bot.delete_webhook(drop_pending_updates=True)
     try:
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
         await runner.cleanup()
-        await stop_cloud()
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ RU = {
     "menu": (
         "<b>QQ Theme Preview</b>\n\n"
         "Как работает бот:\n"
-        "1. Пришли файл <b>.attheme</b> или ссылку на тему (прямую или t.me/addtheme/…).\n"
+        "1. Пришли файл темы <b>.attheme</b> (Android) или <b>.tdesktop-theme</b> (Desktop), либо прямую ссылку на такой файл.\n"
         "2. Получи превью (фото) и анимацию на {sec} сек.\n"
         "3. Под превью можно вставить свои скриншоты или видео, обои и аватарку чата, переключить кнопку микрофон / отправить.\n"
         "4. Кнопка «Редактор» откроет сайт: поверх анимации добавляются PNG, TGS, видео и эмодзи.\n"
@@ -17,7 +17,7 @@ RU = {
         "Метка @QQattheme убирается за {wm} ⭐ за один пост или по подписке {sub} ⭐ на {days} дн. — /shop"),
     "ch_tg": "тгк — @{c}", "ch_main": "Основной тгк — @{c}",
     "btn_privacy": "Политика конфиденциальности", "btn_terms": "Пользовательское соглашение", "btn_support": "Поддержка",
-    "hint": "Отправь файл <b>.attheme</b>, ссылку на тему или эмодзи — я выведу его на экран редактора.",
+    "hint": "Отправь файл темы, прямую ссылку на файл или эмодзи — я выведу его на экран редактора.",
     "not_theme": "Нужен файл <b>.attheme</b> (или .tdesktop-theme для десктопа), ссылка на него или картинка.",
     "too_big_theme": "Файл слишком большой (макс. 5 МБ).",
     "making": "⏳ Делаю превью…", "rendering": "⏳ Рендерю анимацию…",
@@ -63,15 +63,13 @@ RU = {
     "paid_post": "Оплачено ✅ Оплаченный пост сохранён: {n}. Он спишется, когда превью будет отправлено без метки.",
     "paid_sub": "Подписка оформлена ✅ Метка не ставится до {d}.",
     "wm_free": "Метки нет ✅",
+    "btn_m_shots": "Скриншоты в рамки", "btn_m_shop": "Убрать метку", "btn_m_lang": "Язык / Language",
     "legal_text": "Откроется в браузере при настроенном WEBAPP_URL.",
     # ошибки ссылок
     "fe_dns": "Не могу открыть ссылку (домен не найден).", "fe_private": "Эта ссылка не подходит.",
     "fe_weird": "Ссылка выглядит странно.", "fe_status": "Сервер ответил {s}.",
     "fe_big": "Файл слишком большой (макс. 5 МБ).", "fe_timeout": "Ссылка слишком долго отвечает.",
     "fe_download": "Не получилось скачать по ссылке.", "fe_redirects": "Слишком много перенаправлений.",
-    "fe_cloud_off": "Ссылки t.me/addtheme пока не включены. Пришли сам файл .attheme или прямую ссылку на него.",
-    "fe_slug_bad": "Не нашёл такую тему по ссылке.", "fe_cloud_fail": "Не получилось получить тему из Telegram.",
-    "fe_no_file": "У этой темы нет файла .attheme (это тема только с настройками цветов). Пришли файл .attheme.",
 }
 
 EN = {
@@ -80,7 +78,7 @@ EN = {
     "menu": (
         "<b>QQ Theme Preview</b>\n\n"
         "How the bot works:\n"
-        "1. Send a <b>.attheme</b> file or a theme link (direct or t.me/addtheme/…).\n"
+        "1. Send a theme file — <b>.attheme</b> (Android) or <b>.tdesktop-theme</b> (Desktop) — or a direct link to such a file.\n"
         "2. Get a preview image and a {sec}-second animation.\n"
         "3. Under the preview you can add your own screenshots or videos, a chat wallpaper and avatar, and switch the microphone / send button.\n"
         "4. The “Editor” button opens a site where you can put PNG, TGS, video and emoji on top of the animation.\n"
@@ -88,7 +86,7 @@ EN = {
         "The @QQattheme mark can be removed for {wm} ⭐ per post or with a {sub} ⭐ subscription for {days} days — /shop"),
     "ch_tg": "channel — @{c}", "ch_main": "Main channel — @{c}",
     "btn_privacy": "Privacy Policy", "btn_terms": "Terms of Service", "btn_support": "Support",
-    "hint": "Send a <b>.attheme</b> file, a theme link or an emoji — I’ll put it on the editor screen.",
+    "hint": "Send a theme file, a direct file link or an emoji — I’ll put it on the editor screen.",
     "not_theme": "I need a <b>.attheme</b> file (or .tdesktop-theme for desktop), a link to it, or an image.",
     "too_big_theme": "The file is too large (max 5 MB).",
     "making": "⏳ Making the preview…", "rendering": "⏳ Rendering the animation…",
@@ -134,14 +132,12 @@ EN = {
     "paid_post": "Paid ✅ Paid posts saved: {n}. One is used when a preview is delivered without the mark.",
     "paid_sub": "Subscription active ✅ No mark until {d}.",
     "wm_free": "No mark ✅",
+    "btn_m_shots": "Screenshots in frames", "btn_m_shop": "Remove mark", "btn_m_lang": "Язык / Language",
     "legal_text": "Opens in the browser when WEBAPP_URL is set.",
     "fe_dns": "Can’t open the link (domain not found).", "fe_private": "This link isn’t allowed.",
     "fe_weird": "The link looks odd.", "fe_status": "The server answered {s}.",
     "fe_big": "The file is too large (max 5 MB).", "fe_timeout": "The link takes too long to respond.",
     "fe_download": "Couldn’t download from the link.", "fe_redirects": "Too many redirects.",
-    "fe_cloud_off": "t.me/addtheme links aren’t enabled yet. Send the .attheme file itself or a direct link to it.",
-    "fe_slug_bad": "Couldn’t find a theme for that link.", "fe_cloud_fail": "Couldn’t get the theme from Telegram.",
-    "fe_no_file": "This theme has no .attheme file (it only has color settings). Send a .attheme file.",
 }
 TEXTS = {"ru": RU, "en": EN}
 
