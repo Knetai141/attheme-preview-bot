@@ -17,7 +17,21 @@ def init():
     _db.execute("CREATE TABLE IF NOT EXISTS users(uid INTEGER PRIMARY KEY, lang TEXT, credits INTEGER NOT NULL DEFAULT 0,"
                 " sub_until INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)")
     _db.execute("CREATE TABLE IF NOT EXISTS payments(charge_id TEXT PRIMARY KEY, uid INTEGER, kind TEXT, stars INTEGER, ts INTEGER)")
+    _db.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)")
     _db.commit()
+
+
+def get_setting(key: str, default=None):
+    with _lock:
+        r = _db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return r[0] if r else default
+
+
+def set_setting(key: str, value):
+    with _lock:
+        _db.execute("INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    (key, str(value)))
+        _db.commit()
 
 
 def _row(uid):

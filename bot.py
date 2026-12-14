@@ -14,6 +14,7 @@ from aiogram.types import (BotCommand, BufferedInputFile, CallbackQuery, FSInput
                            InlineKeyboardMarkup, LabeledPrice, Message, PreCheckoutQuery, WebAppInfo)
 from PIL import Image
 
+import admin
 import store
 from attheme import Theme, default_theme
 from config import (EMOJI_PRIVACY, EMOJI_TERMS, NOWM_WINDOW, SUB_DAYS, SUB_STARS, SUPPORT_URL, WEBAPP_URL,
@@ -35,6 +36,7 @@ MAX_VIDEO = 20 * 1024 * 1024   # лимит скачивания файлов б
 sem = asyncio.Semaphore(int(os.getenv("MAX_PARALLEL", "2")))
 
 dp = Dispatcher()
+admin.register(dp)   # админский поток — раньше остальных хендлеров
 _guess: dict = {}
 
 
@@ -710,6 +712,7 @@ async def main():
     store.init()
     bot = Bot(BOT_TOKEN)
     await set_commands(bot)
+    await admin.set_admin_commands(bot, COMMANDS_RU, COMMANDS_EN)
     runner = await start_web(bot, BOT_TOKEN, pending)
     await bot.delete_webhook(drop_pending_updates=True)
     try:
