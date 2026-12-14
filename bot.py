@@ -210,11 +210,13 @@ async def send_result(m: Message, uid: int, caption: str, with_kb: bool):
             elif desk:
                 await asyncio.to_thread(render_desktop_video, st["theme"], out, VIDEO_SECONDS, shot, 960, av, snd,
                                         wall, not off, anim)
-                await m.answer_animation(FSInputFile(out, "preview.mp4"), width=960, height=632, duration=VIDEO_SECONDS)
+                await m.answer_video(FSInputFile(out, "preview.mp4"), width=960, height=632, duration=VIDEO_SECONDS,
+                                     supports_streaming=True)
             else:
                 await asyncio.to_thread(render_video, st["theme"], out, VIDEO_SECONDS, shots, 720, av, snd, wall,
                                         not off, anim)
-                await m.answer_animation(FSInputFile(out, "preview.mp4"), width=720, height=720, duration=VIDEO_SECONDS)
+                await m.answer_video(FSInputFile(out, "preview.mp4"), width=720, height=720, duration=VIDEO_SECONDS,
+                                     supports_streaming=True)
         await status.delete()
     # оплаченный пост списывается только после успешной отправки результата
     u = store.get(uid)

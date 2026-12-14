@@ -3,6 +3,7 @@
 Поток (/post): пост → ссылка → эмодзи кнопки → текст кнопки. Бот присылает готовый пост В ЛС (copy_message: оформление,
 премиум-эмодзи и медиа сохраняются) с URL-кнопкой — его пересылают в канал. Либо публикует напрямую в канал
 (там премиум-эмодзи недоступны, поэтому они заменяются обычными)."""
+import io
 import logging
 import os
 import re
@@ -10,7 +11,7 @@ import re
 from aiogram import Bot, F
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import BaseFilter, Command
-from aiogram.types import (BotCommand, BotCommandScopeChat, CallbackQuery, InlineKeyboardButton,
+from aiogram.types import (BotCommand, BufferedInputFile, BotCommandScopeChat, CallbackQuery, InlineKeyboardButton,
                            InlineKeyboardMarkup, Message)
 
 import store
@@ -47,6 +48,32 @@ def make_markup(d: dict, for_channel: bool = False, plain_icon: bool = False) ->
     elif d.get("emoji_char"):
         label = f"{d['emoji_char']} {label}"
     return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=label, url=d["link"], **kw)]])
+
+
+async def send_as_video(bot: Bot, chat_id, m: Message, markup, strip_custom: bool = False):
+    """Гифку (animation) отправляем как обычное ВИДЕО: перезаливаем mp4 через sendVideo, а не sendAnimation."""
+    buf = io.BytesIO()
+    await bot.download(m.animation.file_id, destination=buf)
+    ents = m.caption_entities or []
+    if strip_custom:
+        ents = [e for e in ents if e.type != "custom_emoji"]
+    an = m.animation
+    return await bot.send_video(chat_id, BufferedInputFile(buf.getvalue(), "video.mp4"), caption=m.caption,
+                                caption_entities=ents or None, parse_mode=None, reply_markup=markup,
+                                width=an.width, height=an.height, duration=an.duration, supports_streaming=True,
+                                show_caption_above_media=m.show_caption_above_media)
+
+
+async def copy_post(bot: Bot, uid: int, d: dict, markup):
+    src = d["msg"]
+    if src.animation:                      # гифка → видео
+        try:
+            return await send_as_video(bot, uid, src, markup)
+        except TelegramBadRequest:
+            raise
+        except Exception:
+            logging.warning("animation->video conversion failed, copying as is", exc_info=True)
+    return await bot.copy_message(chat_id=uid, from_chat_id=src.chat.id, message_id=src.message_id, reply_markup=markup)
 
 
 async def channel_id():
@@ -198,12 +225,10 @@ async def finish(bot: Bot, uid: int):
     src = d["msg"]
     try:
         try:
-            await bot.copy_message(chat_id=uid, from_chat_id=src.chat.id, message_id=src.message_id,
-                                   reply_markup=make_markup(d))
+            await copy_post(bot, uid, d, make_markup(d))
         except TelegramBadRequest:     # иконка кнопки не принята — ставим эмодзи символом в тексте
             logging.warning("button icon rejected, falling back to plain emoji")
-            await bot.copy_message(chat_id=uid, from_chat_id=src.chat.id, message_id=src.message_id,
-                                   reply_markup=make_markup(d, plain_icon=True))
+            await copy_post(bot, uid, d, make_markup(d, plain_icon=True))
     except Exception as e:
         logging.exception("admin post copy failed")
         return await bot.send_message(uid, f"Не получилось собрать пост: {e}")
@@ -250,8 +275,8 @@ async def publish_direct(bot: Bot, d: dict, channel):
         return await bot.send_photo(channel, m.photo[-1].file_id, **cap)
     if m.video:
         return await bot.send_video(channel, m.video.file_id, **cap)
-    if m.animation:
-        return await bot.send_animation(channel, m.animation.file_id, **cap)
+    if m.animation:                        # гифка → обычное видео
+        return await send_as_video(bot, channel, m, kb, strip_custom=True)
     if m.document:
         return await bot.send_document(channel, m.document.file_id, **cap)
     return await bot.copy_message(channel, m.chat.id, m.message_id, reply_markup=kb)

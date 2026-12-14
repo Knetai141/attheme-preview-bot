@@ -441,8 +441,8 @@ async def api_send(request: web.Request):
             elif mode == "download":
                 resp = web.Response(body=open(out, "rb").read(), content_type="video/mp4")
             else:
-                await app["bot"].send_animation(uid, FSInputFile(out, "preview.mp4"), width=out_w, height=out_h,
-                                                duration=int(seconds))
+                await app["bot"].send_video(uid, FSInputFile(out, "preview.mp4"), width=out_w, height=out_h,
+                                            duration=int(seconds), supports_streaming=True)
                 resp = web.json_response({"ok": True})
             if use_credit:
                 store.consume_credit(uid)
