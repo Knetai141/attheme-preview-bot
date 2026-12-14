@@ -17,7 +17,8 @@ from aiogram.types import BufferedInputFile, FSInputFile, LabeledPrice
 
 import store
 from attheme import Theme, default_theme
-from config import SUB_DAYS, SUB_STARS, WM_STARS
+from config import CH_MAIN, CH_TG, SUB_DAYS, SUB_STARS, SUPPORT_URL, WEBAPP_URL, WM_STARS
+from landing import render_landing
 from i18n import guess, tr
 from desktop import DW, DH, DesktopScene, draw_wm
 from render import WATERMARK, Scene, _font
@@ -237,6 +238,34 @@ async def legal(request: web.Request):
     return web.Response(text=html, content_type="text/html")
 
 
+def base_url(request: web.Request) -> str:
+    if WEBAPP_URL:
+        return WEBAPP_URL
+    proto = request.headers.get("X-Forwarded-Proto", request.scheme)
+    return f"{proto}://{request.host}"
+
+
+async def landing(request: web.Request):
+    lang = "en" if request.path.rstrip("/") == "/en" else "ru"
+    if lang == "ru" and request.query.get("t"):     # старые ссылки «Редактор для ПК» вели на корень
+        raise web.HTTPFound("/editor?t=" + request.query["t"])
+    html = render_landing(lang, base_url(request), request.app.get("bot_username"), SUPPORT_URL, CH_TG, CH_MAIN)
+    return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "public, max-age=600"})
+
+
+async def robots(request: web.Request):
+    b = base_url(request)
+    return web.Response(text=f"User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: {b}/sitemap.xml\n", content_type="text/plain")
+
+
+async def sitemap(request: web.Request):
+    b = base_url(request)
+    urls = ["/", "/en", "/editor", "/privacy?lang=ru", "/privacy?lang=en", "/terms?lang=ru", "/terms?lang=en"]
+    body = "".join(f"<url><loc>{b}{u.replace('&', '&amp;')}</loc></url>" for u in urls)
+    return web.Response(text=f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{body}</urlset>',
+                        content_type="application/xml")
+
+
 async def index(request):
     return web.FileResponse(os.path.join(STATIC, "index.html"))
 
@@ -420,10 +449,14 @@ async def api_send(request: web.Request):
             return resp
 
 
-async def start_web(bot, token, pending):
+async def start_web(bot, token, pending, bot_username=None):
     app = web.Application(client_max_size=MAX_BODY)
-    app["bot"], app["token"], app["pending"] = bot, token, pending
-    app.router.add_get("/", index)
+    app["bot"], app["token"], app["pending"], app["bot_username"] = bot, token, pending, bot_username
+    app.router.add_get("/", landing)
+    app.router.add_get("/en", landing)
+    app.router.add_get("/editor", index)
+    app.router.add_get("/robots.txt", robots)
+    app.router.add_get("/sitemap.xml", sitemap)
     app.router.add_get("/healthz", lambda r: web.Response(text="ok"))
     app.router.add_post("/api/phones", api_phones)
     app.router.add_post("/api/desktop", api_desktop)

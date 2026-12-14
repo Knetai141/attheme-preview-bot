@@ -13,3 +13,5 @@ EMOJI_CH_TG = "5222210087635968247"
 EMOJI_CH_MAIN = "5445169643926887499"
 _dom = os.getenv("RAILWAY_PUBLIC_DOMAIN", "")
 WEBAPP_URL = (os.getenv("WEBAPP_URL") or (f"https://{_dom}" if _dom else "")).rstrip("/")
+
+EDITOR_URL = f"{WEBAPP_URL}/editor" if WEBAPP_URL else ""   # сайт: / — описание бота, /editor — редактор

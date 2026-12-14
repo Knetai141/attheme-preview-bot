@@ -17,8 +17,8 @@ from PIL import Image
 import admin
 import store
 from attheme import Theme, default_theme
-from config import (EMOJI_PRIVACY, EMOJI_TERMS, NOWM_WINDOW, SUB_DAYS, SUB_STARS, SUPPORT_URL, WEBAPP_URL,
-                    WM_STARS)
+from config import (EDITOR_URL, EMOJI_PRIVACY, EMOJI_TERMS, NOWM_WINDOW, SUB_DAYS, SUB_STARS, SUPPORT_URL,
+                    WEBAPP_URL, WM_STARS)
 from fetch_theme import ThemeFetchError, find_theme_link, theme_from_url
 from i18n import LANGS, guess, menu_text, tr
 from desktop import render_desktop_gif, render_desktop_preview, render_desktop_video
@@ -88,7 +88,7 @@ def status_text(lang: str, uid: int) -> str:
 
 
 def pc_url(uid: int) -> str:
-    return f"{WEBAPP_URL}/?t={make_token(uid, BOT_TOKEN)}"
+    return f"{EDITOR_URL}?t={make_token(uid, BOT_TOKEN)}"
 
 
 def kb(st, lang, show_wm, uid=None):
@@ -103,7 +103,7 @@ def kb(st, lang, show_wm, uid=None):
             [InlineKeyboardButton(text=tr(lang, "btn_anim", name=tr(lang, "anim_" + anim)), callback_data="anim"),
              InlineKeyboardButton(text=tr(lang, "btn_fmt", f=(st or {}).get("fmt", "mp4").upper()), callback_data="fmt")]]
     if WEBAPP_URL:
-        rows.append([InlineKeyboardButton(text=tr(lang, "btn_editor"), web_app=WebAppInfo(url=WEBAPP_URL))])
+        rows.append([InlineKeyboardButton(text=tr(lang, "btn_editor"), web_app=WebAppInfo(url=EDITOR_URL))])
         if uid:
             rows.append([InlineKeyboardButton(text=tr(lang, "btn_pc"), url=pc_url(uid))])
     if show_wm:
@@ -251,7 +251,7 @@ def menu_kb(lang, uid=None):
         return InlineKeyboardButton(text=tr(lang, key), callback_data=f"legal:{kind}", **kw)
     rows = []
     if WEBAPP_URL:
-        rows.append([InlineKeyboardButton(text=tr(lang, "btn_open_editor"), web_app=WebAppInfo(url=WEBAPP_URL))])
+        rows.append([InlineKeyboardButton(text=tr(lang, "btn_open_editor"), web_app=WebAppInfo(url=EDITOR_URL))])
         if uid:
             rows.append([InlineKeyboardButton(text=tr(lang, "btn_pc"), url=pc_url(uid))])
     rows.append([InlineKeyboardButton(text=tr(lang, "btn_m_shots"), callback_data="menu:shots"),
@@ -343,7 +343,7 @@ async def editor(m: Message):
     if not WEBAPP_URL:
         return await m.answer(tr(lang, "editor_unset"))
     await m.answer(tr(lang, "editor_open") + "\n" + tr(lang, "pc_text"), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=tr(lang, "btn_open_editor"), web_app=WebAppInfo(url=WEBAPP_URL))],
+        [InlineKeyboardButton(text=tr(lang, "btn_open_editor"), web_app=WebAppInfo(url=EDITOR_URL))],
         [InlineKeyboardButton(text=tr(lang, "btn_pc"), url=pc_url(m.from_user.id))]]))
 
 
@@ -634,7 +634,7 @@ async def emoji_reply(m: Message, uid: int, count: int):
     lang = lg(uid)
     rows = []
     if WEBAPP_URL:
-        rows = [[InlineKeyboardButton(text=tr(lang, "btn_open_editor"), web_app=WebAppInfo(url=WEBAPP_URL))]]
+        rows = [[InlineKeyboardButton(text=tr(lang, "btn_open_editor"), web_app=WebAppInfo(url=EDITOR_URL))]]
     await m.answer(tr(lang, "emoji_added", n=count),
                    reply_markup=InlineKeyboardMarkup(inline_keyboard=rows) if rows else None)
 
@@ -713,7 +713,8 @@ async def main():
     bot = Bot(BOT_TOKEN)
     await set_commands(bot)
     await admin.set_admin_commands(bot, COMMANDS_RU, COMMANDS_EN)
-    runner = await start_web(bot, BOT_TOKEN, pending)
+    me = await bot.get_me()
+    runner = await start_web(bot, BOT_TOKEN, pending, me.username)
     await bot.delete_webhook(drop_pending_updates=True)
     try:
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
