@@ -716,6 +716,7 @@ async def main():
     await set_commands(bot)
     await admin.set_admin_commands(bot, COMMANDS_RU, COMMANDS_EN)
     me = await bot.get_me()
+    admin.BOT_URL = f"https://t.me/{me.username}"
     runner = await start_web(bot, BOT_TOKEN, pending, me.username)
     await bot.delete_webhook(drop_pending_updates=True)
     try:

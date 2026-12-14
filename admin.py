@@ -21,6 +21,8 @@ ADMINS = {int(x) for x in re.split(r"[,\s]+", os.getenv("ADMIN_IDS", "")) if x.s
 DEFAULT_TEXT = {"ru": "Установить тему", "en": "Install theme"}
 URL_RE = re.compile(r"^(https?://|tg://)\S+$", re.I)
 drafts: dict = {}     # uid -> {"step": ..., ...}
+BOT_URL = ""          # https://t.me/<бот> — задаётся при старте; вторая кнопка поста ведёт сюда
+PREVIEW_BTN = "Create preview (bot)"
 
 ADMIN_COMMANDS = [("post", "Новый пост с кнопкой"), ("setchannel", "Канал для прямого постинга"),
                   ("channel", "Текущий канал"), ("cancel", "Отменить черновик"), ("admin", "Справка админа")]
@@ -47,7 +49,10 @@ def make_markup(d: dict, for_channel: bool = False, plain_icon: bool = False) ->
         kw["icon_custom_emoji_id"] = d["emoji_id"]
     elif d.get("emoji_char"):
         label = f"{d['emoji_char']} {label}"
-    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=label, url=d["link"], **kw)]])
+    rows = [[InlineKeyboardButton(text=label, url=d["link"], **kw)]]
+    if BOT_URL:        # вторая кнопка снизу — в бота, делать своё превью
+        rows.append([InlineKeyboardButton(text=PREVIEW_BTN, url=BOT_URL)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 async def send_as_video(bot: Bot, chat_id, m: Message, markup, strip_custom: bool = False):
@@ -128,7 +133,7 @@ async def cmd_admin(m: Message):
     ch = await channel_id()
     await m.answer(
         "<b>Админ-панель</b>\n\n"
-        "/post — новый пост с кнопкой «Установить тему»: пост → ссылка → эмодзи кнопки → текст кнопки. Бот пришлёт готовый "
+        "/post — новый пост с кнопками «Установить тему» и «Create preview (bot)» (вторая ведёт в бота): пост → ссылка → эмодзи кнопки → текст кнопки. Бот пришлёт готовый "
         "пост сюда, в ЛС (оформление, премиум-эмодзи, видео сохраняются) — его можно переслать в канал.\n"
         "/setchannel @канал — канал для прямой публикации (бот должен быть админом канала)\n"
         "/channel — какой канал сейчас задан\n/cancel — отменить черновик\n\n"
