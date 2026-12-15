@@ -710,10 +710,31 @@ async def set_commands(bot: Bot):
         logging.exception("set_my_commands failed")
 
 
+async def set_profile(bot: Bot):
+    """Имя / «О боте» / описание на двух языках — это то, по чему бота находит поиск Telegram.
+    У setMyName жёсткие лимиты, поэтому вызываем только когда тексты изменились."""
+    import hashlib
+    import json
+    from i18n import PROFILE
+    h = hashlib.sha256(json.dumps(PROFILE, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    if store.get_setting("profile_hash") == h:
+        return
+    try:
+        for lang, p in PROFILE.items():
+            code = None if lang == "en" else lang        # английский — по умолчанию
+            await bot.set_my_name(name=p["name"], language_code=code)
+            await bot.set_my_short_description(short_description=p["short"], language_code=code)
+            await bot.set_my_description(description=p["desc"], language_code=code)
+        store.set_setting("profile_hash", h)
+    except Exception:
+        logging.exception("set bot profile failed")
+
+
 async def main():
     store.init()
     bot = Bot(BOT_TOKEN)
     await set_commands(bot)
+    await set_profile(bot)
     await admin.set_admin_commands(bot, COMMANDS_RU, COMMANDS_EN)
     me = await bot.get_me()
     admin.BOT_URL = f"https://t.me/{me.username}"

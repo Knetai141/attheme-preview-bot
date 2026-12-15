@@ -160,3 +160,18 @@ def menu_text(lang: str, sec: int, with_emoji: bool = True) -> str:
     e2 = f'<tg-emoji emoji-id="{EMOJI_CH_MAIN}">🔹</tg-emoji>' if with_emoji else "🔹"
     return (tr(lang, "menu", sec=sec) + "\n\n" + f"{e1} " + tr(lang, "ch_tg", c=CH_TG) + "\n"
             + f"{e2} " + tr(lang, "ch_main", c=CH_MAIN))
+
+
+# Профиль бота (поиск Telegram: имя, «О боте», описание в пустом чате)
+PROFILE = {
+    "en": {"name": "QQ Theme Preview — Telegram themes",
+           "short": "Telegram theme previews: image + animation for phone and desktop",
+           "desc": "Make a beautiful preview and animation of your Telegram theme in seconds. Send a .attheme or .tdesktop-theme "
+                   "file and get an image plus MP4/GIF for phone and desktop. Your own screenshots, wallpaper, avatar, and an "
+                   "editor with PNG, TGS and emoji. Channels: @QQattheme, @infoaboutqq"},
+    "ru": {"name": "QQ Theme Preview — превью тем Telegram",
+           "short": "Превью тем Telegram: картинка и анимация для телефона и десктопа",
+           "desc": "Красивое превью и анимация вашей темы Telegram за секунды. Пришлите файл .attheme или .tdesktop-theme и "
+                   "получите картинку и MP4/GIF для телефона и десктопа. Свои скриншоты, обои, аватарка и редактор с PNG, "
+                   "TGS и эмодзи. Каналы: @QQattheme, @infoaboutqq"},
+}

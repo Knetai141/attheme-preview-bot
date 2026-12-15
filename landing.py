@@ -109,7 +109,8 @@ footer a{text-decoration:none}footer a:hover{color:var(--tx)}
 """
 
 
-def render_landing(lang: str, base: str, bot_username: str | None, support_url: str, ch_tg: str, ch_main: str) -> str:
+def render_landing(lang: str, base: str, bot_username: str | None, support_url: str, ch_tg: str, ch_main: str,
+                   verify: str = "") -> str:
     t = TEXT[lang]
     base = base.rstrip("/")
     bot_url = f"https://t.me/{bot_username}" if bot_username else support_url
@@ -141,6 +142,7 @@ def render_landing(lang: str, base: str, bot_username: str | None, support_url: 
 <meta property="og:url" content="{url_self}"><meta property="og:image" content="{base}/static/landing/preview-phone.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0f0f11">
+{verify}
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23e8473d'/%3E%3Ctext x='32' y='43' font-size='30' font-family='sans-serif' font-weight='800' text-anchor='middle' fill='white'%3EQQ%3C/text%3E%3C/svg%3E">
 <script type="application/ld+json">{json.dumps(ld, ensure_ascii=False)}</script>
 <style>{CSS}</style></head>

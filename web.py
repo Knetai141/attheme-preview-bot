@@ -249,7 +249,10 @@ async def landing(request: web.Request):
     lang = "en" if request.path.rstrip("/") == "/en" else "ru"
     if lang == "ru" and request.query.get("t"):     # старые ссылки «Редактор для ПК» вели на корень
         raise web.HTTPFound("/editor?t=" + request.query["t"])
-    html = render_landing(lang, base_url(request), request.app.get("bot_username"), SUPPORT_URL, CH_TG, CH_MAIN)
+    verify = "".join(f'<meta name="{n}" content="{os.getenv(env)}">' for n, env in (
+        ("google-site-verification", "GOOGLE_VERIFY"), ("yandex-verification", "YANDEX_VERIFY"),
+        ("msvalidate.01", "BING_VERIFY")) if os.getenv(env))
+    html = render_landing(lang, base_url(request), request.app.get("bot_username"), SUPPORT_URL, CH_TG, CH_MAIN, verify)
     return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "public, max-age=600"})
 
 
