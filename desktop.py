@@ -227,7 +227,7 @@ def render_desktop_preview(theme, shot=None, avatar=None, send=False, wallpaper=
     return DesktopScene(theme, shot, avatar, send, wallpaper, watermark, anim).photo()
 
 
-def render_desktop_video(theme, out_path, seconds=59, shot=None, out=960, avatar=None, send=False,
+def render_desktop_video(theme, out_path, seconds=59, shot=None, out=DW, avatar=None, send=False,
                          wallpaper=None, watermark=True, anim="classic"):
     sc = DesktopScene(theme, shot, avatar, send, wallpaper, watermark, anim)
     h = even(out * DH / DW)
@@ -247,8 +247,8 @@ def render_desktop_video(theme, out_path, seconds=59, shot=None, out=960, avatar
 
 
 def render_desktop_gif(theme, out_path, shot=None, avatar=None, send=False, wallpaper=None, watermark=True,
-                       anim="classic", width=720):
+                       anim="classic", width=R.GIF_WIDTH + 240):
     with tempfile.TemporaryDirectory() as tmp:
         mp4 = os.path.join(tmp, "a.mp4")
-        render_desktop_video(theme, mp4, 4, shot, 960, avatar, send, wallpaper, watermark, anim)
+        render_desktop_video(theme, mp4, 4, shot, DW, avatar, send, wallpaper, watermark, anim)
         R.mp4_to_gif(mp4, out_path, width)

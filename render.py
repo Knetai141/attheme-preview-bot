@@ -481,7 +481,7 @@ class VideoShot:
         w, h = LP[2] - LP[0], LP[3] - LP[1]
         fit = "scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}"
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-t", str(max_s), "-i", path, "-an",
-                        "-vf", f"fps={self.FPS}," + fit.format(w=w, h=h), "-q:v", "3", os.path.join(d, "f%04d.jpg")],
+                        "-vf", f"fps={self.FPS}," + fit.format(w=w, h=h), "-q:v", "2", os.path.join(d, "f%04d.jpg")],
                        check=True)
         self.n = len([f for f in os.listdir(d) if f.startswith("f")])
         if self.n == 0:
@@ -638,11 +638,21 @@ def render_preview(theme: Theme, shots=None, avatar=None, send=False, wallpaper=
     return Scene(theme, shots, avatar, send, wallpaper, watermark, anim).photo()
 
 
+CRF = int(os.getenv("VIDEO_CRF", "16"))              # меньше = лучше качество (было 23)
+X264_PRESET = os.getenv("VIDEO_PRESET", "faster")    # было veryfast
+VIDEO_OUT = int(os.getenv("VIDEO_OUT", "1080"))      # сторона квадратного видео (было 720)
+GIF_WIDTH = int(os.getenv("GIF_WIDTH", "720"))       # ширина GIF (было 540)
+GIF_FPS = int(os.getenv("GIF_FPS", "25"))            # было 20
+GIF_MAX_BYTES = 45 * 1024 * 1024                     # лимит загрузки ботом — 50 МБ
+
+
 def _encode(frames, path, out, dup=1, h=None):
     pr = subprocess.Popen([
         "ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{out}x{h or out}",
-        "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23",
-        "-preset", "veryfast", "-g", str(FPS), "-r", str(FPS), "-an", path], stdin=subprocess.PIPE)
+        "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", str(CRF),
+        "-preset", X264_PRESET, "-profile:v", "high", "-tune", "animation",
+        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+        "-g", str(FPS), "-r", str(FPS), "-an", path], stdin=subprocess.PIPE)
     for fr in frames:
         raw = fr.tobytes()
         for _ in range(dup):
@@ -652,7 +662,7 @@ def _encode(frames, path, out, dup=1, h=None):
         raise RuntimeError("ffmpeg failed")
 
 
-def render_video(theme: Theme, out_path: str, seconds: int = 59, shots=None, out: int = 720,
+def render_video(theme: Theme, out_path: str, seconds: int = 59, shots=None, out: int = VIDEO_OUT,
                  avatar=None, send=False, wallpaper=None, watermark=True, anim="classic"):
     """Интро (телефоны выезжают, 60 к/с) один раз, дальше зацикленный участок до `seconds`."""
     sc = Scene(theme, shots, avatar, send, wallpaper, watermark, anim)
@@ -678,19 +688,26 @@ def render_video(theme: Theme, out_path: str, seconds: int = 59, shots=None, out
                         "-t", str(seconds), "-c", "copy", "-movflags", "+faststart", out_path], check=True)
 
 
-def mp4_to_gif(src: str, dst: str, width: int = 540, fps: int = 20):
-    """GIF с палитрой (бесконечный цикл). Размер растёт быстро, поэтому уменьшаем кадр и частоту."""
-    vf = (f"fps={fps},scale={width}:-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];"
-          "[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle")
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", src, "-vf", vf, "-loop", "0", dst], check=True)
+def mp4_to_gif(src: str, dst: str, width: int = GIF_WIDTH, fps: int = GIF_FPS):
+    """GIF с палитрой (бесконечный цикл). Палитра считается по всем кадрам, дизеринг мягкий (sierra2_4a) —
+    без «рябой» сетки. Если файл больше лимита бота — по шагам уменьшаем ширину."""
+    w = width
+    while True:
+        vf = (f"fps={fps},scale={w}:-2:flags=lanczos,split[a][b];"
+              "[a]palettegen=max_colors=256:stats_mode=full:reserve_transparent=0[p];"
+              "[b][p]paletteuse=dither=sierra2_4a:diff_mode=rectangle")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", src, "-vf", vf, "-loop", "0", dst], check=True)
+        if os.path.getsize(dst) <= GIF_MAX_BYTES or w <= 360:
+            return
+        w = max(360, int(w * 0.85) // 2 * 2)
 
 
 def render_gif(theme: Theme, out_path: str, shots=None, avatar=None, send=False, wallpaper=None, watermark=True,
-               anim="classic", width: int = 540):
+               anim="classic", width: int = GIF_WIDTH):
     """GIF = одно интро + один цикл (сам GIF зацикливается, 59 секунд тут не нужны)."""
     sc = Scene(theme, shots, avatar, send, wallpaper, watermark, anim)
     seconds = (int(round((INTRO_END + 0.15) * FPS)) / FPS + sc.loop_s) if sc.dynamic else 4.0
     with tempfile.TemporaryDirectory() as tmp:
         mp4 = os.path.join(tmp, "a.mp4")
-        render_video(theme, mp4, seconds, shots, 720, avatar, send, wallpaper, watermark, anim)
+        render_video(theme, mp4, seconds, shots, VIDEO_OUT, avatar, send, wallpaper, watermark, anim)
         mp4_to_gif(mp4, out_path, width)

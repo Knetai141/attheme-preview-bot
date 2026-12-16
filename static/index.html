@@ -349,10 +349,10 @@ function restartVideos(){VIDS.forEach(v=>{try{v.currentTime=0;v.play().catch(()=
 function dropVideo(m){const i=VIDS.indexOf(m);if(i>=0){VIDS.splice(i,1);try{m.pause()}catch(e){}}}
 async function readTgs(f){return parseTgs(new Uint8Array(await f.arrayBuffer()))}
 async function parseTgs(buf){let txt;
- if(buf[0]===0x1f&&buf[1]===0x8b){txt=await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text()}
+ if(buf[0]===0x1f&&buf[1]===0x8b){if(typeof DecompressionStream==='undefined')throw new Error('gzip not supported');txt=await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text()}
  else txt=new TextDecoder().decode(buf);
  return JSON.parse(txt)}
-function mkTgs(data){const c=document.createElement('canvas');c.width=c.height=512;
+function mkTgs(data){if(typeof lottie==='undefined')throw new Error('lottie not loaded');const c=document.createElement('canvas');c.width=c.height=512;
  const anim=lottie.loadAnimation({renderer:'canvas',loop:false,autoplay:false,animationData:data,
   rendererSettings:{context:c.getContext('2d'),clearCanvas:true,preserveAspectRatio:'xMidYMid meet'}});
  return {cv:c,anim,tdur:anim.totalFrames/anim.frameRate}}
@@ -647,8 +647,13 @@ async function addEmoji(it){
  S.layers.push(L);select(L);
  S.playing=true;S.t0=performance.now()-Math.max(0,L.delay-.15)*1000;$('bPlay').textContent=_('Пауза');
 }
-async function poll(){try{const r=await fetch('/api/emoji?after='+S.emoLast,{headers:hdr()});
- if(r.ok){const j=await r.json();S.emoLast=j.last;for(const it of j.items)await addEmoji(it)}}catch(e){}}
+let polling=false;
+async function poll(){if(polling)return;polling=true;
+ try{const r=await fetch('/api/emoji?after='+S.emoLast,{headers:hdr()});
+  if(r.ok){const j=await r.json();S.emoLast=j.last;
+   for(const it of j.items){try{await addEmoji(it)}catch(err){console.error(err);S.seen.delete(it.id);
+    say(_('Не смог открыть ')+(it.kind==='tgs'&&typeof lottie==='undefined'?'TGS (lottie не загрузился — проверь интернет/блокировщик)':_('Стикер ')))}}}
+ }catch(e){console.error(e)}polling=false}
 if(AUTHED){poll();setInterval(poll,2000)}
 
 function applyLang(){

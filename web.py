@@ -50,8 +50,8 @@ def add_emoji(uid: int, name: str, kind: str, data: bytes, **meta) -> int:
 
 
 async def api_emoji(request: web.Request):
-    """after<0 → только текущий счётчик (новый сеанс редактора начинает с чистого листа);
-    after>=0 → эмодзи, присланные боту после этого момента."""
+    """after<0 → все недавние эмодзи/стикеры (первый запрос страницы);
+    after>=0 → только присланные боту после этого момента."""
     uid = auth_uid(request)
     if not uid:
         return web.json_response({"error": "open inside Telegram"}, status=403)
@@ -60,7 +60,10 @@ async def api_emoji(request: web.Request):
     except ValueError:
         after = -1
     st = EMOJI.get(uid, {"seq": 0, "items": []})
-    items = [] if after < 0 else [i for i in st["items"] if i["id"] > after]
+    # after<0 — первый запрос страницы: отдаём всё, что прислали боту за последние минуты (до EMOJI_TTL),
+    # иначе стикеры, отправленные ДО открытия сайта на ПК, терялись.
+    now = time.time()
+    items = [i for i in st["items"] if i["id"] > after and now - i.get("ts", now) <= EMOJI_TTL]
     return web.json_response({"items": items, "last": st["seq"]})
 
 
@@ -406,8 +409,8 @@ async def api_send(request: web.Request):
         with tempfile.TemporaryDirectory() as tmp:
             src = os.path.join(tmp, "src.bin")
             open(src, "wb").write(data)
-            enc = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "25", "-preset", "veryfast",
-                   "-g", "30", "-an"]
+            enc = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "17", "-preset", "faster",
+                   "-profile:v", "high", "-colorspace", "bt709", "-g", "30", "-an"]
             wm_path = None
             if not remove:   # метка — отдельным PNG-слоем поверх кадра (ffmpeg overlay)
                 wm_path = os.path.join(tmp, "wm.png")
@@ -435,7 +438,7 @@ async def api_send(request: web.Request):
             if fmt == "gif":
                 from render import mp4_to_gif
                 gif = os.path.join(tmp, "out.gif")
-                await asyncio.to_thread(mp4_to_gif, out, gif, 720 if layout == "desktop" else 540)
+                await asyncio.to_thread(mp4_to_gif, out, gif, 960 if layout == "desktop" else 720)
                 if mode == "download":
                     resp = web.Response(body=open(gif, "rb").read(), content_type="image/gif")
                 else:

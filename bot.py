@@ -21,8 +21,8 @@ from config import (EDITOR_URL, EMOJI_PRIVACY, EMOJI_TERMS, NOWM_WINDOW, SUB_DAY
                     WEBAPP_URL, WM_STARS)
 from fetch_theme import ThemeFetchError, find_theme_link, theme_from_url
 from i18n import LANGS, guess, menu_text, tr
-from desktop import render_desktop_gif, render_desktop_preview, render_desktop_video
-from render import ANIMS, VideoShot, render_gif, render_preview, render_video
+from desktop import DH, DW, render_desktop_gif, render_desktop_preview, render_desktop_video
+from render import ANIMS, VIDEO_OUT, VideoShot, render_gif, render_preview, render_video
 from stickers import (animated_map, custom_ids, file_bytes, render_static, unicode_emojis,
                       video_to_sprite)
 from web import add_emoji, make_token, start_web
@@ -208,14 +208,14 @@ async def send_result(m: Message, uid: int, caption: str, with_kb: bool):
                     await asyncio.to_thread(render_gif, st["theme"], gif, shots, av, snd, wall, not off, anim)
                 await m.answer_document(FSInputFile(gif, "preview.gif"))
             elif desk:
-                await asyncio.to_thread(render_desktop_video, st["theme"], out, VIDEO_SECONDS, shot, 960, av, snd,
+                await asyncio.to_thread(render_desktop_video, st["theme"], out, VIDEO_SECONDS, shot, DW, av, snd,
                                         wall, not off, anim)
-                await m.answer_video(FSInputFile(out, "preview.mp4"), width=960, height=632, duration=VIDEO_SECONDS,
+                await m.answer_video(FSInputFile(out, "preview.mp4"), width=DW, height=DH, duration=VIDEO_SECONDS,
                                      supports_streaming=True)
             else:
-                await asyncio.to_thread(render_video, st["theme"], out, VIDEO_SECONDS, shots, 720, av, snd, wall,
+                await asyncio.to_thread(render_video, st["theme"], out, VIDEO_SECONDS, shots, VIDEO_OUT, av, snd, wall,
                                         not off, anim)
-                await m.answer_video(FSInputFile(out, "preview.mp4"), width=720, height=720, duration=VIDEO_SECONDS,
+                await m.answer_video(FSInputFile(out, "preview.mp4"), width=VIDEO_OUT, height=VIDEO_OUT, duration=VIDEO_SECONDS,
                                      supports_streaming=True)
         await status.delete()
     # оплаченный пост списывается только после успешной отправки результата
@@ -636,7 +636,8 @@ async def emoji_reply(m: Message, uid: int, count: int):
     lang = lg(uid)
     rows = []
     if WEBAPP_URL:
-        rows = [[InlineKeyboardButton(text=tr(lang, "btn_open_editor"), web_app=WebAppInfo(url=EDITOR_URL))]]
+        rows = [[InlineKeyboardButton(text=tr(lang, "btn_open_editor"), web_app=WebAppInfo(url=EDITOR_URL))],
+                [InlineKeyboardButton(text=tr(lang, "btn_pc"), url=pc_url(uid))]]
     await m.answer(tr(lang, "emoji_added", n=count),
                    reply_markup=InlineKeyboardMarkup(inline_keyboard=rows) if rows else None)
 
